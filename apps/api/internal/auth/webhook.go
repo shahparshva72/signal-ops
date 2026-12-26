@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+
+	"github.com/shahparshva72/signal-ops/apps/api/internal/integrations/github"
 )
 
 func (h *Handler) webhook(w http.ResponseWriter, r *http.Request) {
@@ -26,20 +28,14 @@ func (h *Handler) webhook(w http.ResponseWriter, r *http.Request) {
 		fail(w, 401, "invalid_signature")
 		return
 	}
-	var event struct {
-		Action string `json:"action"`
-		Sender struct {
-			ID int64 `json:"id"`
-		} `json:"sender"`
-		Installation struct {
-			ID int64 `json:"id"`
-		} `json:"installation"`
-		Removed []struct {
-			ID int64 `json:"id"`
-		} `json:"repositories_removed"`
-	}
+	event := github.Event{Name: r.Header.Get("X-GitHub-Event")}
 	if json.Unmarshal(body, &event) != nil {
 		fail(w, 400, "invalid_webhook")
+		return
+	}
+	delivery := r.Header.Get("X-GitHub-Delivery")
+	if len(delivery) != 36 {
+		fail(w, 400, "invalid_delivery")
 		return
 	}
 	tx, err := h.Store.DB.Begin(r.Context())
@@ -48,11 +44,6 @@ func (h *Handler) webhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(r.Context())
-	delivery := r.Header.Get("X-GitHub-Delivery")
-	if len(delivery) != 36 {
-		fail(w, 400, "invalid_delivery")
-		return
-	}
 	inserted, err := tx.Exec(r.Context(), `INSERT INTO github_webhook_deliveries (delivery_id) VALUES ($1) ON CONFLICT DO NOTHING`, delivery)
 	if err != nil {
 		fail(w, 503, "database_unavailable")
@@ -62,26 +53,25 @@ func (h *Handler) webhook(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	switch r.Header.Get("X-GitHub-Event") {
+	switch event.Name {
 	case "github_app_authorization":
-		if event.Action == "revoked" && event.Sender.ID > 0 {
-			_, err = tx.Exec(r.Context(), `UPDATE sessions SET revoked_at=now() WHERE user_id IN (SELECT user_id FROM auth_identities WHERE provider='github' AND provider_subject=$1)`, event.Sender.ID)
+		if event.Action == "revoked" && event.SenderID > 0 {
+			_, err = tx.Exec(r.Context(), `UPDATE sessions SET revoked_at=now() WHERE user_id IN (SELECT user_id FROM auth_identities WHERE provider='github' AND provider_subject=$1)`, event.SenderID)
 			if err == nil {
-				_, err = tx.Exec(r.Context(), `DELETE FROM github_credentials WHERE user_id IN (SELECT user_id FROM auth_identities WHERE provider='github' AND provider_subject=$1)`, event.Sender.ID)
+				_, err = tx.Exec(r.Context(), `DELETE FROM github_credentials WHERE user_id IN (SELECT user_id FROM auth_identities WHERE provider='github' AND provider_subject=$1)`, event.SenderID)
 			}
 		}
 	case "installation":
-		if (event.Action == "deleted" || event.Action == "suspend") && event.Installation.ID > 0 {
-			_, err = tx.Exec(r.Context(), `DELETE FROM selected_repositories WHERE github_installation_id=$1`, event.Installation.ID)
+		if (event.Action == "deleted" || event.Action == "suspend") && event.InstallationID > 0 {
+			_, err = tx.Exec(r.Context(), `DELETE FROM selected_repositories WHERE github_installation_id=$1`, event.InstallationID)
 		}
 	case "installation_repositories":
-		if event.Installation.ID > 0 && len(event.Removed) > 0 {
-			ids := make([]int64, 0, len(event.Removed))
-			for _, repo := range event.Removed {
-				ids = append(ids, repo.ID)
-			}
-			_, err = tx.Exec(r.Context(), `DELETE FROM selected_repositories WHERE github_installation_id=$1 AND github_repository_id=ANY($2)`, event.Installation.ID, ids)
+		if event.InstallationID > 0 && len(event.RemovedRepositoryIDs) > 0 {
+			_, err = tx.Exec(r.Context(), `DELETE FROM selected_repositories WHERE github_installation_id=$1 AND github_repository_id=ANY($2)`, event.InstallationID, event.RemovedRepositoryIDs)
 		}
+	}
+	if err == nil && h.OnWebhook != nil {
+		err = h.OnWebhook(r.Context(), tx, event)
 	}
 	if err != nil {
 		fail(w, 503, "database_unavailable")

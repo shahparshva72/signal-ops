@@ -11,48 +11,19 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/shahparshva72/signal-ops/apps/api/migrations"
+	"github.com/shahparshva72/signal-ops/apps/api/internal/integrations/github"
+	"github.com/shahparshva72/signal-ops/apps/api/internal/testdb"
 	"golang.org/x/oauth2"
 )
 
 func integrationStore(t *testing.T) Store {
 	t.Helper()
-	connection := os.Getenv("AUTH_TEST_DATABASE_URL")
-	if connection == "" {
-		t.Skip("set AUTH_TEST_DATABASE_URL for transaction-isolated PostgreSQL tests")
-	}
-	ctx := context.Background()
-	conn, err := pgx.Connect(ctx, connection)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close(ctx) })
-	tx, err := conn.Begin(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = tx.Rollback(ctx) })
-	schema := pgx.Identifier{"auth_test_" + hashToken(randomToken())[:16]}.Sanitize()
-	if _, err := tx.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := tx.Exec(ctx, "SET LOCAL search_path TO "+schema); err != nil {
-		t.Fatal(err)
-	}
-	sql, err := migrations.Files.ReadFile("000002_auth.up.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := tx.Exec(ctx, string(sql)); err != nil {
-		t.Fatal(err)
-	}
-	return Store{DB: tx}
+	return Store{DB: testdb.Tx(t)}
 }
 
 func TestPostgresAuthFlow(t *testing.T) {
@@ -229,11 +200,11 @@ func TestPostgresTokenRefreshAndSessionIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := store.login(ctx, GitHubUser{ID: 1, Login: "alice", Name: "Alice"}, encrypted, hashToken("alice-session"), "", c)
+	a, err := store.login(ctx, github.User{ID: 1, Login: "alice", Name: "Alice"}, encrypted, hashToken("alice-session"), "", c)
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := store.login(ctx, GitHubUser{ID: 2, Login: "bob", Name: "Bob"}, encrypted, hashToken("bob-session"), "", c)
+	b, err := store.login(ctx, github.User{ID: 2, Login: "bob", Name: "Bob"}, encrypted, hashToken("bob-session"), "", c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -268,7 +239,7 @@ func TestPostgresTokenRefreshAndSessionIsolation(t *testing.T) {
 		_, _ = w.Write([]byte(`{"access_token":"new","refresh_token":"rotated-refresh","token_type":"bearer","expires_in":28800}`))
 	}))
 	defer provider.Close()
-	g := NewGitHub(c)
+	g := github.New(c.ClientID, c.ClientSecret, c.BaseURL+"/api/auth/github/callback")
 	g.HTTP = provider.Client()
 	g.OAuth.Endpoint.TokenURL = provider.URL
 	for i := 0; i < 2; i++ {

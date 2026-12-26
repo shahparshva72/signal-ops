@@ -2,8 +2,6 @@ package auth
 
 import (
 	"bytes"
-	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -117,34 +115,6 @@ func TestCookieFlags(t *testing.T) {
 	cookie := w.Result().Cookies()[0]
 	if !cookie.Secure || !cookie.HttpOnly || cookie.Domain != "" || cookie.Path != "/" || cookie.SameSite != http.SameSiteLaxMode || !strings.HasPrefix(cookie.Name, "__Host-") {
 		t.Fatal("insecure session cookie")
-	}
-}
-
-func TestGitHubRepositoryAccess(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer user-token" {
-			t.Error("missing user authorization")
-		}
-		if r.URL.Path != "/user/installations/42/repositories" {
-			t.Error("wrong endpoint")
-		}
-		if r.URL.Query().Get("page") == "1" {
-			repos := make([]Repository, 100)
-			for i := range repos {
-				repos[i] = Repository{ID: int64(i + 1), FullName: "owner/repository"}
-			}
-			_ = json.NewEncoder(w).Encode(map[string]any{"repositories": repos})
-		} else {
-			_, _ = w.Write([]byte(`{"repositories":[{"id":101,"full_name":"owner/final","private":true}]}`))
-		}
-	}))
-	defer server.Close()
-	g := NewGitHub(testConfig())
-	g.APIBase = server.URL
-	g.HTTP = server.Client()
-	repos, err := g.repositories(context.Background(), "user-token", 42)
-	if err != nil || len(repos) != 101 || repos[100].InstallationID != 42 || !repos[100].Private {
-		t.Fatalf("pagination/access mapping failed: %v", err)
 	}
 }
 

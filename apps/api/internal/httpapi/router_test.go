@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/shahparshva72/signal-ops/apps/api/internal/auth"
+	"github.com/shahparshva72/signal-ops/apps/api/internal/workspace"
 )
 
 func TestRouter(t *testing.T) {
@@ -27,7 +28,8 @@ func TestRouter(t *testing.T) {
 		{"not found", "/missing", nil, 404, "404"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			router := Router(func(context.Context) error { return tt.err }, auth.New(auth.Config{}, nil))
+			authentication := auth.New(auth.Config{}, nil)
+			router := Router(func(context.Context) error { return tt.err }, authentication, workspace.New(nil, authentication))
 			response := httptest.NewRecorder()
 			router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, tt.path, nil))
 			if response.Code != tt.status || !strings.Contains(response.Body.String(), tt.body) {

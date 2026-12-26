@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shahparshva72/signal-ops/apps/api/internal/auth"
 	"github.com/shahparshva72/signal-ops/apps/api/internal/httpapi"
+	"github.com/shahparshva72/signal-ops/apps/api/internal/workspace"
 )
 
 func main() {
@@ -38,7 +39,7 @@ func run() error {
 		ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		defer cancel()
 		var version int
-		return pool.QueryRow(ctx, "SELECT version FROM schema_migrations WHERE version >= 2 AND NOT dirty").Scan(&version)
+		return pool.QueryRow(ctx, "SELECT version FROM schema_migrations WHERE version >= 3 AND NOT dirty").Scan(&version)
 	}
 	addr := os.Getenv("HTTP_ADDR")
 	if addr == "" {
@@ -49,6 +50,7 @@ func run() error {
 		return err
 	}
 	authentication := auth.New(config, pool)
+	workspaces := workspace.New(pool, authentication)
 	go func() {
 		ticker := time.NewTicker(15 * time.Minute)
 		defer ticker.Stop()
@@ -65,7 +67,7 @@ func run() error {
 			}
 		}
 	}()
-	server := &http.Server{Addr: addr, Handler: httpapi.Router(check, authentication), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 35 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 1 << 20}
+	server := &http.Server{Addr: addr, Handler: httpapi.Router(check, authentication, workspaces), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 35 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 1 << 20}
 	failed := make(chan error, 1)
 	go func() {
 		slog.Info("API listening", "address", addr)

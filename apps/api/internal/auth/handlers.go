@@ -5,34 +5,36 @@ import (
 	"crypto/hmac"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"strconv"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
+	"github.com/shahparshva72/signal-ops/apps/api/internal/integrations/github"
+	"github.com/shahparshva72/signal-ops/apps/api/internal/respond"
 	"golang.org/x/oauth2"
 	"golang.org/x/time/rate"
 )
 
 type Handler struct {
-	Config Config
-	Store  Store
-	GitHub *GitHub
+	Config    Config
+	Store     Store
+	GitHub    *github.Client
+	OnWebhook func(context.Context, pgx.Tx, github.Event) error
+	traffic   *clientLimiter
 }
 
 type sessionKey struct{}
 
 func New(c Config, db Database) *Handler {
-	return &Handler{Config: c, Store: Store{DB: db}, GitHub: NewGitHub(c)}
+	return &Handler{Config: c, Store: Store{DB: db}, GitHub: github.New(c.ClientID, c.ClientSecret, c.BaseURL+"/api/auth/github/callback"), traffic: newClientLimiter(20, 60)}
 }
 
 func (h *Handler) Routes() http.Handler {
 	r := chi.NewRouter()
 	// Limits are per client address. A shared bucket would let one client lock
 	// everyone out of sign-in and make GitHub's revocation webhooks fail.
-	traffic := newClientLimiter(20, 60)
 	login := newClientLimiter(rate.Every(time.Second), 10)
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -41,7 +43,7 @@ func (h *Handler) Routes() http.Handler {
 			next.ServeHTTP(w, r)
 		})
 	})
-	r.Use(traffic.middleware(h.Config.ProxyHops))
+	r.Use(h.RateLimit)
 	r.Post("/github/webhook", h.webhook)
 	r.Get("/config", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"enabled": h.Config.Enabled()})
@@ -76,15 +78,7 @@ func (h *Handler) Routes() http.Handler {
 	return r
 }
 
-func writeJSON(w http.ResponseWriter, status int, body any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
-}
-func fail(w http.ResponseWriter, status int, code string) {
-	writeJSON(w, status, map[string]string{"error": code})
-}
+var writeJSON, fail = respond.JSON, respond.Error
 
 func (h *Handler) cookie(w http.ResponseWriter, name, value string, maxAge int) {
 	http.SetCookie(w, &http.Cookie{Name: name, Value: value, Path: "/", HttpOnly: true, Secure: h.Config.Secure, SameSite: http.SameSiteLaxMode, MaxAge: maxAge})
@@ -133,12 +127,12 @@ func (h *Handler) callback(w http.ResponseWriter, r *http.Request) {
 		reject()
 		return
 	}
-	token, err := h.GitHub.OAuth.Exchange(h.GitHub.oauthContext(r.Context()), r.URL.Query().Get("code"), oauth2.VerifierOption(verifier))
+	token, err := h.GitHub.OAuth.Exchange(h.GitHub.OAuthContext(r.Context()), r.URL.Query().Get("code"), oauth2.VerifierOption(verifier))
 	if err != nil || token.AccessToken == "" {
 		reject()
 		return
 	}
-	profile, err := h.GitHub.user(r.Context(), token.AccessToken)
+	profile, err := h.GitHub.User(r.Context(), token.AccessToken)
 	if err != nil {
 		reject()
 		return
@@ -215,6 +209,23 @@ func (h *Handler) CSRF(next http.Handler) http.Handler {
 
 func current(r *http.Request) Session { return r.Context().Value(sessionKey{}).(Session) }
 
+func CurrentUser(ctx context.Context) (User, bool) {
+	session, ok := ctx.Value(sessionKey{}).(Session)
+	return session.User, ok
+}
+
+func (h *Handler) GitHubToken(ctx context.Context, userID string) (string, error) {
+	return h.Store.githubToken(ctx, userID, h.Config, h.GitHub)
+}
+
+func (h *Handler) Authenticated(next http.Handler) http.Handler {
+	return h.RequireSession(h.CSRF(next))
+}
+
+func (h *Handler) RateLimit(next http.Handler) http.Handler {
+	return h.traffic.middleware(h.Config.ProxyHops)(next)
+}
+
 func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
 	cookie, _ := r.Cookie(h.Config.sessionCookie())
 	writeJSON(w, 200, map[string]any{"user": current(r).User, "csrf_token": csrfToken(h.Config.Key, cookie.Value)})
@@ -245,12 +256,12 @@ func (h *Handler) sessions(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) install(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "https://github.com/apps/"+h.Config.AppSlug+"/installations/new", http.StatusFound)
 }
-func (h *Handler) githubError(w http.ResponseWriter, err error) {
-	if errors.Is(err, ErrReauthorize) {
+func WriteGitHubError(w http.ResponseWriter, err error) {
+	if errors.Is(err, github.ErrReauthorize) {
 		fail(w, 409, "github_reauthorization_required")
 		return
 	}
-	if errors.Is(err, ErrForbidden) {
+	if errors.Is(err, github.ErrForbidden) {
 		fail(w, 403, "github_access_denied")
 		return
 	}
@@ -259,12 +270,12 @@ func (h *Handler) githubError(w http.ResponseWriter, err error) {
 func (h *Handler) installations(w http.ResponseWriter, r *http.Request) {
 	token, err := h.Store.githubToken(r.Context(), current(r).User.ID, h.Config, h.GitHub)
 	if err != nil {
-		h.githubError(w, err)
+		WriteGitHubError(w, err)
 		return
 	}
-	result, err := h.GitHub.installations(r.Context(), token)
+	result, err := h.GitHub.Installations(r.Context(), token)
 	if err != nil {
-		h.githubError(w, err)
+		WriteGitHubError(w, err)
 		return
 	}
 	writeJSON(w, 200, result)
@@ -284,12 +295,12 @@ func (h *Handler) repositories(w http.ResponseWriter, r *http.Request) {
 	}
 	token, err := h.Store.githubToken(r.Context(), current(r).User.ID, h.Config, h.GitHub)
 	if err != nil {
-		h.githubError(w, err)
+		WriteGitHubError(w, err)
 		return
 	}
-	result, err := h.GitHub.repositories(r.Context(), token, id)
+	result, err := h.GitHub.Repositories(r.Context(), token, id)
 	if err != nil {
-		h.githubError(w, err)
+		WriteGitHubError(w, err)
 		return
 	}
 	selected, err := h.Store.selections(r.Context(), current(r).User.ID)
@@ -311,21 +322,18 @@ func (h *Handler) selectRepository(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		InstallationID int64 `json:"installation_id"`
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 4096)
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
-	if decoder.Decode(&body) != nil || body.InstallationID <= 0 || decoder.Decode(new(any)) != io.EOF {
+	if respond.Decode(w, r, &body) != nil || body.InstallationID <= 0 {
 		fail(w, 400, "invalid_request")
 		return
 	}
 	token, err := h.Store.githubToken(r.Context(), current(r).User.ID, h.Config, h.GitHub)
 	if err != nil {
-		h.githubError(w, err)
+		WriteGitHubError(w, err)
 		return
 	}
-	repos, err := h.GitHub.repositories(r.Context(), token, body.InstallationID)
+	repos, err := h.GitHub.Repositories(r.Context(), token, body.InstallationID)
 	if err != nil {
-		h.githubError(w, err)
+		WriteGitHubError(w, err)
 		return
 	}
 	for _, repo := range repos {

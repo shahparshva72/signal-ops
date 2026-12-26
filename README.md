@@ -88,8 +88,8 @@ variables; they do not load `.env` automatically. Compose reads `.env` itself.
 
 ## Migrations
 
-Create sequential pairs such as `000003_add_projects.up.sql` and
-`000003_add_projects.down.sql` in `apps/api/migrations`. SQL is embedded at build
+Create sequential pairs such as `000004_add_projects.up.sql` and
+`000004_add_projects.down.sql` in `apps/api/migrations`. SQL is embedded at build
 time, so rebuild containers after adding a migration.
 
 ```sh
@@ -125,10 +125,10 @@ frontend API/schema tests, and production builds. Individual commands: `pnpm for
 
 The UI validates API responses using Effect Schema, manages shared state with
 Effect Atom, and displays live connection and authentication state. GitHub login,
-installation discovery, and per-user repository selection are implemented;
+installation discovery, and multi-tenant workspaces are implemented;
 telemetry ingestion and background investigations are not implemented yet.
 
-## GitHub authentication and repository selection
+## GitHub authentication
 
 Register a **GitHub App**, not an OAuth App. The app's user authorization flow
 provides login and limits repository access to the intersection of the user's
@@ -144,7 +144,8 @@ requested. Automated installation-token workers are not implemented yet.
 - Leave "Request user authorization during installation" disabled. Users sign
   in first, then install/configure the app from their workspace.
 - Keep expiring user access tokens enabled.
-- Repository permissions: **Metadata: read-only** is sufficient for this selector.
+- Repository permissions: **Metadata: read-only** is sufficient for connecting
+  repositories.
   Request additional permissions only when implementing features that need them.
 - Enable webhooks and set the webhook URL to your public HTTPS `APP_BASE_URL`
   plus `/api/auth/github/webhook`. Local webhook tests require a secure tunnel.
@@ -152,6 +153,8 @@ requested. Automated installation-token workers are not implemented yet.
   process `github_app_authorization`, `installation`, and
   `installation_repositories` events, including authorization revocation,
   installation deletion/suspension, and removed repositories.
+- Subscribe to the **Repository** event so renames, visibility changes, deletions,
+  and transfers reach the workspaces that own the repository.
 
 Set these in `.env` for Compose (never prefix secrets with `VITE_`):
 
@@ -204,16 +207,11 @@ The Go process does not automatically read `.env`.
    memory. Mutations require both an exact Origin and `X-CSRF-Token`.
 5. Install/configure the GitHub App in a new tab, choose **Only select
    repositories**, then return and refresh connections.
-6. Select an installation and repositories. Every save revalidates access with
-   GitHub and persists server-provided IDs/names, never client-provided metadata.
+6. Pick an installation and connect repositories to the active workspace. Every
+   connection revalidates access with GitHub and persists server-provided
+   metadata, never client-provided metadata.
 7. Session security supports revoking individual browsers and signing out all
    browsers. This revokes SignalOps sessions, not the GitHub App authorization.
-
-Repository selections are preferences, not durable authorization grants. Future
-workers must revalidate access before using them. The selector only displays
-currently accessible repositories. Webhooks remove selections when GitHub removes
-installation access. Removing a user's direct GitHub permissions may leave a
-stored preference, but it cannot bypass live access checks.
 
 ### API and security operations
 
@@ -224,8 +222,9 @@ stored preference, but it cannot bypass live access checks.
   `DELETE /api/auth/sessions/{id}`.
 - GitHub: `GET /api/auth/github/install`, `GET /api/auth/github/installations`,
   `GET /api/auth/github/repositories?installation_id=...`.
-- CSRF-protected selection: `PUT /api/auth/github/repositories/{id}` with
-  `{"installation_id":42}`; `DELETE` the same path to deselect.
+- Per-user selection (superseded by workspace repositories, no longer used by the
+  UI): `PUT /api/auth/github/repositories/{id}` with `{"installation_id":42}`;
+  `DELETE` the same path to deselect. These do not affect any workspace.
 
 `401` means no valid SignalOps session. `403` means admission/CSRF/resource access
 was denied. `409` with `github_reauthorization_required` means sign in again to
@@ -234,7 +233,7 @@ OAuth tokens are refreshed under a database row lock and rotated credentials are
 persisted before reuse. Signed webhook deliveries are deduplicated. Keep webhook
 delivery healthy so GitHub authorization revocations promptly revoke local sessions.
 
-Auth routes are rate limited per client address, with a stricter per-client limit
+Auth and workspace routes are rate limited per client address, with a stricter per-client limit
 on sign-in, so one client cannot lock out others or block GitHub's webhooks. The
 limits are process-local; for multi-replica deployments add distributed edge rate
 limiting.
@@ -260,20 +259,134 @@ A bounded cleanup runs every fifteen minutes for expired attempts/sessions and
 Use a least-privilege runtime database role and a separate migration role in
 production; the bundled development PostgreSQL user is the database administrator.
 
-### PostgreSQL auth integration tests
+## Workspaces
 
-Set `AUTH_TEST_DATABASE_URL` to a disposable PostgreSQL database and run:
+A workspace owns repository associations, members, and an audit history. Users can
+belong to many workspaces, a workspace can use several GitHub installations, and
+the same repository can be connected to more than one workspace.
+
+- Signing in creates a personal workspace when the user belongs to none. It runs
+  inside the login transaction, so concurrent first logins cannot create two.
+- Slugs come from the name (the GitHub login for personal workspaces). A collision
+  gets `-2` to `-10`, then a hash suffix. Slugs never change on rename.
+- The last active workspace is stored per user and tied to the membership by a
+  foreign key: losing the membership also clears the preference.
+- Deleting a workspace requires its slug and removes its memberships, repository
+  associations, and audit history. Nothing changes on GitHub.
+
+Backend code lives in `apps/api/internal/workspace`; the GitHub client shared with
+authentication is `apps/api/internal/integrations/github`.
+
+### Roles
+
+| Action                                          |     Owner      | Admin | Member |
+| ----------------------------------------------- | :------------: | :---: | :----: |
+| View workspace, members, connected repositories |      yes       |  yes  |  yes   |
+| View workspace and repository activity          |      yes       |  yes  |  yes   |
+| View membership and ownership activity          |      yes       |  yes  |   no   |
+| Edit name and description                       |      yes       |  yes  |   no   |
+| Connect and disconnect repositories             |      yes       |  yes  |   no   |
+| Add and remove members                          |      yes       |  yes  |   no   |
+| Add and remove admins, change roles             |      yes       |  no   |   no   |
+| Transfer ownership, delete the workspace        |      yes       |  no   |   no   |
+| Leave the workspace                             | after transfer |  yes  |  yes   |
+
+There is exactly one owner, enforced by a unique index. Ownership only moves
+through a transfer, which makes the previous owner an admin. PostgreSQL refuses to
+delete a user row while the user still belongs to a workspace.
+
+Every request checks the session, the user's status, and the membership. Mutations
+lock the workspace row and check the role again inside their transaction, so a
+revocation or transfer that commits first always wins. Non-members get `404` for
+any workspace, existing or not; members without the required role get `403`.
+
+Members are added by GitHub username. The API asks GitHub for the account's numeric
+ID and matches that against existing SignalOps users, because stored usernames go
+stale after a rename. Someone who has never signed in cannot be added; email
+invitations are not implemented.
+
+### Repository authorization
+
+Workspace roles and GitHub access are separate checks, and connecting a repository
+needs both: an owner or admin role, plus live confirmation from GitHub that _that
+user_ can access the repository through the chosen installation.
+
+- Members see the names and status of connected repositories, including private
+  ones. That grants no access to repository contents.
+- OAuth tokens stay private to their user and are never used for another member.
+- An association belongs to the workspace. It remains when the person who added it
+  leaves, and stores the installation and repository IDs. A future worker can use
+  those to request an installation token scoped to that one repository, without any
+  user's session. It must require `active` status and treat GitHub's answer, not the
+  stored row, as the authorization. No such worker exists yet.
+
+| Status         | Set when                                                            | Recovery  |
+| -------------- | ------------------------------------------------------------------- | --------- |
+| `active`       | GitHub confirmed access while connecting                            |           |
+| `inaccessible` | The installation was suspended                                      | Reconnect |
+| `disconnected` | The installation or repository was removed, deleted, or transferred | Reconnect |
+
+Access is never restored automatically, not even after an unsuspend: reconnecting
+revalidates with GitHub. Status and renames rely on webhook delivery, so a local
+instance without a public webhook URL does not notice them until a reconnect.
+
+### Workspace API
+
+All endpoints need a session. Mutations also need the exact Origin and
+`X-CSRF-Token`. Errors are `{"error":"code"}`.
+
+| Endpoint                                                  | Body or query                                       |
+| --------------------------------------------------------- | --------------------------------------------------- |
+| `GET /api/workspaces`                                     |                                                     |
+| `POST /api/workspaces`                                    | `name`, `description?`                              |
+| `GET /api/workspaces/{id}`                                |                                                     |
+| `PATCH /api/workspaces/{id}`                              | `name?`, `description?`                             |
+| `DELETE /api/workspaces/{id}`                             | `confirm_slug`                                      |
+| `GET /api/workspaces/{id}/members`                        | `?limit` (max 100), `?cursor`                       |
+| `POST /api/workspaces/{id}/members`                       | `username`, `role?` (`member` or `admin`)           |
+| `PATCH /api/workspaces/{id}/members/{userID}`             | `role`                                              |
+| `DELETE /api/workspaces/{id}/members/{userID}`            | your own ID leaves the workspace                    |
+| `POST /api/workspaces/{id}/transfer-ownership`            | `user_id`                                           |
+| `GET /api/workspaces/{id}/repositories`                   |                                                     |
+| `POST /api/workspaces/{id}/repositories`                  | `repository_id`, `installation_id`; also reconnects |
+| `DELETE /api/workspaces/{id}/repositories/{repositoryID}` |                                                     |
+| `GET /api/workspaces/{id}/audit-events`                   | `?limit` (max 100), `?cursor`                       |
+| `PUT /api/auth/active-workspace`                          | `workspace_id`                                      |
+
+Paginated responses carry `next_cursor`, which is `null` on the last page.
+
+### Migration 000003
+
+The up migration gives every existing user, including disabled ones, a personal
+workspace and copies their repository selections into it. Users are processed
+oldest first, so slug suffixes are deterministic. Each workspace contains only its
+owner, so nobody gains access. It adds tables only; authentication tables and
+`selected_repositories` are not modified.
+
+The down migration drops the workspace tables. **Workspaces, memberships,
+connections, and audit history created since the upgrade are lost**, and repositories
+connected through the UI are not copied back to `selected_repositories`. Running the
+up migration again recreates personal workspaces from the old selections only. Back
+up the database first, and roll back the application together with the schema: this
+API version reports not ready below version 3.
+
+## PostgreSQL integration tests
+
+Set `AUTH_TEST_DATABASE_URL` to a disposable PostgreSQL database:
 
 ```sh
-go test -race -v ./apps/api/internal/auth
+docker run --rm -d --name signalops-test-pg -e POSTGRES_PASSWORD=test \
+  -p 127.0.0.1:55432:5432 postgres:alpine
+export AUTH_TEST_DATABASE_URL='postgres://postgres:test@127.0.0.1:55432/postgres?sslmode=disable'
+go test -race ./...
+docker stop signalops-test-pg
 ```
 
-Tests create an isolated schema inside a transaction, apply the auth migration,
-and roll the transaction back. GitHub is mocked; no real account or repository
-is modified. Tests cover callback/PKCE, state replay/binding/expiry, CSRF,
-repository authorization, disabled users, session isolation/revocation, token
-refresh persistence, and signed webhook revocation. Without the variable these
-PostgreSQL tests are skipped; unit and frontend tests still run under `pnpm check`.
+Most tests create a schema inside a transaction, apply the migrations, and roll
+everything back. Concurrency tests need several connections, so they commit to a
+randomly named schema and drop it afterwards. GitHub is mocked; no real account or
+repository is contacted. Without the variable these tests are skipped; unit and
+frontend tests still run under `pnpm check`.
 
 To scan Go dependencies against the current vulnerability database:
 

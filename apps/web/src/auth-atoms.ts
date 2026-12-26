@@ -1,59 +1,25 @@
 import { Effect } from "effect";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
-import {
-  ApiError,
-  fetchAuthConfig,
-  fetchInstallations,
-  fetchRepositories,
-  fetchSession,
-  fetchSessions,
-  mutate,
-} from "./auth-api.ts";
+import { Atom, AtomRegistry } from "effect/reactivity";
+import { ApiError, fetchAuthConfig, fetchSession, fetchSessions, mutate } from "./auth-api.ts";
 
 export const sessionAtom = Atom.make(() => fetchSession);
 export const authConfigAtom = Atom.make(() => fetchAuthConfig);
-export const selectedInstallationAtom = Atom.make<number | null>(null);
 
 /**
  * Runs `load` only for a settled, signed-in session. While the session is
- * loading or refreshing the atom stays waiting (keeping its previous value),
- * and an anonymous session yields an empty list without a request.
+ * loading or refreshing the atom stays waiting, and an anonymous session
+ * yields `anonymous` without a request.
  */
-const whenSignedIn = <A>(
+export const whenSignedIn = <A>(
   get: Atom.AtomContext,
-  load: Effect.Effect<ReadonlyArray<A>, ApiError>,
-): Effect.Effect<ReadonlyArray<A>, ApiError> =>
+  load: Effect.Effect<A, ApiError>,
+  anonymous: A,
+): Effect.Effect<A, ApiError> =>
   get
     .result(sessionAtom, { suspendOnWaiting: true })
-    .pipe(Effect.flatMap((session) => (session === null ? Effect.succeed([]) : load)));
+    .pipe(Effect.flatMap((session) => (session === null ? Effect.succeed(anonymous) : load)));
 
-/** Refetches when the tab becomes visible again, e.g. after installing the GitHub App. */
-export const installationsAtom = Atom.make((get) => whenSignedIn(get, fetchInstallations)).pipe(
-  Atom.refreshOnWindowFocus,
-);
-
-/** The chosen installation, falling back to the first one available. */
-export const activeInstallationAtom = Atom.make((get) => {
-  const selected = get(selectedInstallationAtom);
-  return AsyncResult.map(
-    get(installationsAtom),
-    (installations) =>
-      installations.find((item) => item.id === selected)?.id ?? installations[0]?.id,
-  );
-});
-
-export const repositoriesAtom = Atom.make((get) =>
-  whenSignedIn(
-    get,
-    get
-      .result(activeInstallationAtom, { suspendOnWaiting: true })
-      .pipe(
-        Effect.flatMap((id) => (id === undefined ? Effect.succeed([]) : fetchRepositories(id))),
-      ),
-  ),
-);
-
-export const sessionsAtom = Atom.make((get) => whenSignedIn(get, fetchSessions));
+export const sessionsAtom = Atom.make((get) => whenSignedIn(get, fetchSessions, []));
 
 /**
  * Runs an authenticated mutation with the current CSRF token. A 401 means the
@@ -63,7 +29,7 @@ export const sessionsAtom = Atom.make((get) => whenSignedIn(get, fetchSessions))
  * disposed as soon as its atom is written again, which would silently drop
  * the follow-up writes of a concurrent call that is still in flight.
  */
-const withSession = <A>(
+export const withSession = <A>(
   registry: AtomRegistry.AtomRegistry,
   use: (csrf: string) => Effect.Effect<A, ApiError>,
 ) =>
@@ -78,55 +44,24 @@ const withSession = <A>(
     ),
   );
 
-/**
- * Optimistic per-repository state layered over the fetched list. `selected`
- * is what the row should display: the requested value while pending and once
- * saved, or the reverted value after a failure.
- */
-export type RepositoryRow = {
-  readonly selected: boolean;
-  readonly status: "pending" | "saved" | "failed";
-  readonly code?: string;
+type SessionReset = (registry: AtomRegistry.AtomRegistry) => void;
+const sessionResets: Array<SessionReset> = [];
+
+/** Workspace state registers here so auth never imports workspace modules. */
+export const registerSessionReset = (reset: SessionReset) => {
+  sessionResets.push(reset);
 };
 
-export const repositoryRowsAtom = Atom.make<ReadonlyMap<number, RepositoryRow>>(new Map());
-
-type Toggle = { id: number; installationID: number; selected: boolean };
-
-/** Concurrent so toggling one repository never cancels or blocks another. */
-export const toggleRepositoryAtom = Atom.fn<Toggle>()(
-  ({ id, installationID, selected }, { registry }) => {
-    const setRow = (row: RepositoryRow) =>
-      Effect.sync(() =>
-        registry.set(repositoryRowsAtom, new Map(registry.get(repositoryRowsAtom)).set(id, row)),
-      );
-    return setRow({ selected, status: "pending" }).pipe(
-      Effect.andThen(
-        withSession(registry, (csrf) =>
-          mutate(
-            `/api/auth/github/repositories/${id}`,
-            selected ? "PUT" : "DELETE",
-            csrf,
-            selected ? { installation_id: installationID } : undefined,
-          ),
-        ),
-      ),
-      Effect.andThen(setRow({ selected, status: "saved" })),
-      Effect.tapError((error) =>
-        setRow({ selected: !selected, status: "failed", code: error.code }),
-      ),
-    );
-  },
-  { concurrent: true },
-);
+const resetSessionState = (registry: AtomRegistry.AtomRegistry) => {
+  for (const reset of sessionResets) reset(registry);
+};
 
 const signOut = (path: string) =>
   Atom.fn<void>()((_, { registry }) =>
     withSession(registry, (csrf) => mutate(path, "POST", csrf)).pipe(
       Effect.andThen(
         Effect.sync(() => {
-          registry.set(selectedInstallationAtom, null);
-          registry.set(repositoryRowsAtom, new Map());
+          resetSessionState(registry);
           registry.refresh(sessionAtom);
         }),
       ),

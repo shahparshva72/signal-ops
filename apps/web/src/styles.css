@@ -216,3 +216,236 @@ h1 span {
     }
   }
 }
+
+.workspace-panel {
+  padding: clamp(22px, 4vw, 38px);
+}
+.workspace-topline {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding-bottom: 22px;
+  border-bottom: 1px solid #16372a26;
+}
+.workspace-content {
+  padding-top: 26px;
+}
+.workspace-title {
+  font-family: "Iowan Old Style", "Palatino Linotype", Palatino, serif;
+  font-weight: 400;
+  letter-spacing: -1.5px;
+  line-height: 1.05;
+}
+.workspace-switcher {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: min(100%, 280px);
+}
+.workspace-switcher-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 42px;
+  min-width: 220px;
+  background: #f1f0e866;
+}
+.switcher-menu {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 8px);
+  left: 0;
+  width: min(340px, calc(100vw - 70px));
+  display: grid;
+  gap: 5px;
+  padding: 10px;
+  border: 1px solid #16372a30;
+  border-radius: 4px;
+  background: #eef0e3;
+  box-shadow: 0 16px 38px #12251f38;
+}
+.switcher-item {
+  display: flex;
+  min-height: 38px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-radius: 3px;
+  padding: 8px 10px;
+  text-align: left;
+  cursor: pointer;
+}
+.switcher-item:hover,
+.switcher-item[aria-current="true"] {
+  background: #16372a12;
+}
+.workspace-nav {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  margin-bottom: 28px;
+  border-bottom: 1px solid #16372a22;
+}
+.workspace-nav-link {
+  min-height: 38px;
+  padding: 10px 12px;
+  color: #16372ab3;
+  text-decoration: none;
+  white-space: nowrap;
+  border-bottom: 2px solid transparent;
+}
+.workspace-nav-link[aria-current="page"] {
+  color: #16372a;
+  border-bottom-color: #327447;
+  font-weight: 650;
+}
+.badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  border: 1px solid #16372a28;
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 10px;
+  letter-spacing: 1px;
+}
+.badge-warning {
+  color: #715510;
+  border-color: #71551045;
+}
+.badge-danger {
+  color: #8a2a20;
+  border-color: #8a2a2045;
+}
+.badge-good {
+  color: #265f3d;
+  border-color: #265f3d45;
+}
+.notice,
+.onboarding,
+.transfer-block,
+.danger-zone,
+.github-picker {
+  border-left: 2px solid #327447;
+  padding: 14px 18px;
+  background: #16372a0a;
+}
+.danger-zone {
+  border-left-color: #8a2a20;
+}
+.repository-list,
+.member-list {
+  display: grid;
+  border-top: 1px solid #16372a22;
+  border-bottom: 1px solid #16372a22;
+}
+.repository-list > li,
+.member-list > li {
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 15px 0;
+  border-bottom: 1px solid #16372a16;
+}
+.repository-list > li:last-child,
+.member-list > li:last-child {
+  border-bottom: 0;
+}
+.repository-list.compact > li {
+  padding-block: 10px;
+}
+.activity-list {
+  display: grid;
+  border-top: 1px solid #16372a20;
+}
+.activity-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 12px 0;
+  border-bottom: 1px solid #16372a14;
+  font-size: 14px;
+}
+.activity-list time {
+  flex-shrink: 0;
+  color: #16372ab3;
+  font-size: 12px;
+}
+.settings-facts {
+  display: grid;
+  gap: 8px;
+  max-width: 640px;
+  padding-top: 18px;
+  border-top: 1px solid #16372a20;
+}
+.settings-facts div {
+  display: grid;
+  grid-template-columns: 100px 1fr;
+  gap: 12px;
+}
+.settings-facts dt {
+  color: #16372ab3;
+}
+input,
+select,
+textarea,
+button,
+a {
+  min-height: 24px;
+}
+input:disabled,
+textarea:disabled,
+select:disabled {
+  opacity: 0.66;
+}
+
+@media (min-width: 768px) {
+  .workspace-content {
+    display: grid;
+    grid-template-columns: 150px minmax(0, 1fr);
+    gap: 34px;
+  }
+  .workspace-content > :only-child {
+    grid-column: 1 / -1;
+  }
+  .workspace-nav {
+    flex-direction: column;
+    overflow: visible;
+    border-bottom: 0;
+    align-self: start;
+  }
+  .workspace-nav-link {
+    border-bottom: 0;
+    border-left: 2px solid transparent;
+  }
+  .workspace-nav-link[aria-current="page"] {
+    border-left-color: #327447;
+  }
+}
+
+@media (max-width: 640px) {
+  .workspace-panel {
+    margin-inline: -12px;
+  }
+  .workspace-switcher {
+    width: 100%;
+  }
+  .workspace-switcher-button {
+    flex: 1;
+    min-width: 0;
+  }
+  .repository-list > li,
+  .member-list > li,
+  .activity-list li {
+    flex-direction: column;
+    gap: 10px;
+  }
+  .workspace-title {
+    letter-spacing: -1px;
+  }
+}

@@ -32,6 +32,56 @@ const problems: Record<string, Problem> = {
   },
   unauthorized: { message: "Your session has ended.", reauthorize: true },
   csrf_failed: { message: "Your session could not be verified.", reauthorize: true },
+  last_owner: {
+    message: "The last owner cannot leave, be removed, or be demoted. Transfer ownership first.",
+    reauthorize: false,
+  },
+  already_member: { message: "That person is already a workspace member.", reauthorize: false },
+  user_not_found: {
+    message: "No active SignalOps account was found for that GitHub username.",
+    reauthorize: false,
+  },
+  insufficient_role: {
+    message:
+      "Your workspace role does not allow that action. The workspace may have changed; refresh and try again.",
+    reauthorize: false,
+  },
+  workspace_not_found: {
+    message: "That workspace is unavailable or you are no longer a member.",
+    reauthorize: false,
+  },
+  confirmation_mismatch: {
+    message: "The confirmation does not match. Check the workspace slug and try again.",
+    reauthorize: false,
+  },
+  invalid_name: {
+    message: "Use a workspace name between 1 and 80 characters.",
+    reauthorize: false,
+  },
+  invalid_description: {
+    message: "Use a description of at most 500 characters without control characters.",
+    reauthorize: false,
+  },
+  invalid_request: { message: "The request was incomplete or malformed.", reauthorize: false },
+  invalid_role: { message: "Choose a valid workspace role.", reauthorize: false },
+  invalid_username: { message: "Enter a valid GitHub username.", reauthorize: false },
+  invalid_pagination: { message: "That page of results is not available.", reauthorize: false },
+  slug_unavailable: {
+    message: "A workspace address could not be allocated for that name. Try a different name.",
+    reauthorize: false,
+  },
+  database_unavailable: {
+    message: "SignalOps storage is unavailable. Try again shortly.",
+    reauthorize: false,
+  },
+  member_not_found: {
+    message: "That person is not a member of this workspace.",
+    reauthorize: false,
+  },
+  repository_not_found: {
+    message: "That repository is not connected to this workspace.",
+    reauthorize: false,
+  },
 };
 
 const fallback: Problem = {

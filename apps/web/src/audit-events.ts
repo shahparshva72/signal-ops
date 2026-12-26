@@ -1,0 +1,62 @@
+import { Predicate } from "effect";
+import type { AuditEvent } from "./workspace-api.ts";
+
+const text = (value: unknown) => (typeof value === "string" ? value : "something");
+const object = (value: unknown) => (Predicate.isObject(value) ? value : undefined);
+
+const revokedSentence = (fullName: string, reason: string) => {
+  switch (reason) {
+    case "installation_deleted":
+      return `Access to ${fullName} was removed when its GitHub installation was deleted`;
+    case "installation_suspended":
+      return `Access to ${fullName} was suspended on GitHub`;
+    case "repository_removed":
+      return `Access to ${fullName} was removed from its GitHub installation`;
+    case "repository_deleted":
+      return `${fullName} was deleted on GitHub`;
+    case "repository_transferred":
+      return `${fullName} was transferred on GitHub`;
+    default:
+      return `GitHub access to ${fullName} changed`;
+  }
+};
+
+export const describeAuditEvent = (event: AuditEvent) => {
+  const actor = event.actor?.name ?? "GitHub";
+  const metadata = event.metadata;
+  switch (event.event_type) {
+    case "workspace_created":
+      return `${actor} created this workspace`;
+    case "workspace_updated":
+      return `${actor} updated workspace settings`;
+    case "member_added":
+      return `${actor} added ${text(metadata.login)}`;
+    case "member_removed":
+      return `${actor} removed ${text(metadata.login)}`;
+    case "member_left":
+      return `${actor} left the workspace`;
+    case "member_role_changed":
+      return `${actor} changed ${text(metadata.login)} from ${text(metadata.from)} to ${text(metadata.to)}`;
+    case "ownership_transferred":
+      return `${actor} transferred ownership to ${text(metadata.to_login)}`;
+    case "repository_connected":
+      return `${actor} connected ${text(metadata.full_name)}`;
+    case "repository_disconnected":
+      return `${actor} disconnected ${text(metadata.full_name)}`;
+    case "repository_access_revoked":
+      return revokedSentence(text(metadata.full_name), text(metadata.reason));
+    case "repository_updated": {
+      const from = object(metadata.from);
+      const to = object(metadata.to);
+      const fromName = text(from?.full_name);
+      const toName = text(to?.full_name);
+      if (fromName !== toName) return `GitHub renamed ${fromName} to ${toName}`;
+      if (from?.private !== to?.private && typeof to?.private === "boolean") {
+        return `${toName} is now ${to.private ? "private" : "public"} on GitHub`;
+      }
+      return `GitHub changed the default branch of ${toName} to ${text(to?.default_branch)}`;
+    }
+    default:
+      return `${actor} recorded ${event.event_type.replaceAll("_", " ")}`;
+  }
+};

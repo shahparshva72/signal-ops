@@ -4,11 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"golang.org/x/oauth2"
+
+	"github.com/shahparshva72/signal-ops/apps/api/internal/integrations/github"
 )
 
 type Database interface {
@@ -18,7 +21,10 @@ type Database interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 }
 
-type Store struct{ DB Database }
+type Store struct {
+	DB      Database
+	OnLogin func(context.Context, pgx.Tx, User) error
+}
 
 type User struct {
 	ID       string `json:"id"`
@@ -52,7 +58,7 @@ func audit(ctx context.Context, db Database, userID any, event string) error {
 	return err
 }
 
-func (s Store) login(ctx context.Context, profile GitHubUser, encryptedToken, sessionHash, previousHash string, c Config) (User, error) {
+func (s Store) login(ctx context.Context, profile github.User, encryptedToken, sessionHash, previousHash string, c Config) (User, error) {
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
 		return User{}, err
@@ -78,13 +84,21 @@ func (s Store) login(ctx context.Context, profile GitHubUser, encryptedToken, se
 		return user, err
 	}
 	if status != "active" {
-		return user, ErrForbidden
+		return user, errAccessDenied
 	}
 	if _, err := tx.Exec(ctx, `UPDATE users SET display_name=$2,updated_at=now(),last_login_at=now() WHERE id=$1`, user.ID, profile.Name); err != nil {
 		return user, err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE auth_identities SET provider_login=$2,updated_at=now() WHERE user_id=$1`, user.ID, profile.Login); err != nil {
 		return user, err
+	}
+	user.Name = profile.Name
+	user.Login = profile.Login
+	user.GitHubID = profile.ID
+	if s.OnLogin != nil {
+		if err := s.OnLogin(ctx, tx, user); err != nil {
+			return user, err
+		}
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO github_credentials (user_id,token_encrypted) VALUES ($1,$2) ON CONFLICT(user_id) DO UPDATE SET token_encrypted=excluded.token_encrypted,updated_at=now()`, user.ID, encryptedToken); err != nil {
 		return user, err
@@ -142,7 +156,7 @@ func (s Store) revoke(ctx context.Context, userID, sessionID string) error {
 	return tx.Commit(ctx)
 }
 
-func (s Store) githubToken(ctx context.Context, userID string, c Config, github *GitHub) (string, error) {
+func (s Store) githubToken(ctx context.Context, userID string, c Config, client *github.Client) (string, error) {
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
 		return "", err
@@ -150,6 +164,9 @@ func (s Store) githubToken(ctx context.Context, userID string, c Config, github 
 	defer tx.Rollback(ctx)
 	var encrypted string
 	if err := tx.QueryRow(ctx, `SELECT token_encrypted FROM github_credentials WHERE user_id=$1 FOR UPDATE`, userID).Scan(&encrypted); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", github.ErrReauthorize
+		}
 		return "", err
 	}
 	plain, err := unseal(c.Key, "github-token", encrypted)
@@ -161,15 +178,15 @@ func (s Store) githubToken(ctx context.Context, userID string, c Config, github 
 		return "", err
 	}
 	if !previous.Valid() && previous.RefreshToken == "" {
-		return "", ErrReauthorize
+		return "", github.ErrReauthorize
 	}
-	next, err := github.OAuth.TokenSource(github.oauthContext(ctx), &previous).Token()
+	next, err := client.OAuth.TokenSource(client.OAuthContext(ctx), &previous).Token()
 	if err != nil {
 		var rejected *oauth2.RetrieveError
 		if errors.As(err, &rejected) && (rejected.Response.StatusCode == 400 || rejected.Response.StatusCode == 401 || rejected.ErrorCode == "bad_refresh_token" || rejected.ErrorCode == "invalid_grant" || rejected.ErrorCode == "expired_token") {
-			return "", ErrReauthorize
+			return "", github.ErrReauthorize
 		}
-		return "", errors.New("github token refresh unavailable")
+		return "", fmt.Errorf("github token refresh unavailable: %w", github.ErrUnavailable)
 	}
 	if next.AccessToken != previous.AccessToken || next.RefreshToken != previous.RefreshToken || !next.Expiry.Equal(previous.Expiry) {
 		data, err := json.Marshal(next)
@@ -207,7 +224,7 @@ func (s Store) selections(ctx context.Context, userID string) (map[int64]bool, e
 	return ids, rows.Err()
 }
 
-func (s Store) selectRepository(ctx context.Context, userID string, repo Repository) error {
+func (s Store) selectRepository(ctx context.Context, userID string, repo github.Repository) error {
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
 		return err
