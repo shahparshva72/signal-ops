@@ -1,0 +1,102 @@
+name: signal-ops
+
+services:
+  db:
+    image: postgres:alpine
+    pull_policy: always
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: signalops
+      POSTGRES_USER: signalops
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env using a URL-safe random value}
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U signalops -d signalops"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+    networks: [backend]
+
+  migrate:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+      target: migrate
+      pull: true
+    environment:
+      DATABASE_URL: postgres://signalops:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/signalops?sslmode=disable
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [backend]
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+      target: server
+      pull: true
+    environment:
+      DATABASE_URL: postgres://signalops:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/signalops?sslmode=disable
+      HTTP_ADDR: :8080
+      APP_BASE_URL: ${APP_BASE_URL:-http://localhost:8080}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+      GITHUB_APP_SLUG: ${GITHUB_APP_SLUG:-}
+      GITHUB_WEBHOOK_SECRET: ${GITHUB_WEBHOOK_SECRET:-}
+      AUTH_ENCRYPTION_KEY: ${AUTH_ENCRYPTION_KEY:-}
+      AUTH_REGISTRATION_MODE: ${AUTH_REGISTRATION_MODE:-allowlist}
+      AUTH_ALLOWED_GITHUB_IDS: ${AUTH_ALLOWED_GITHUB_IDS:-}
+      AUTH_SESSION_IDLE_TTL: ${AUTH_SESSION_IDLE_TTL:-24h}
+      AUTH_SESSION_ABSOLUTE_TTL: ${AUTH_SESSION_ABSOLUTE_TTL:-168h}
+      TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-1}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/readyz"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks: [backend, egress]
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      pull: true
+    ports:
+      - "${HOST_IP:-127.0.0.1}:${PORT:-8080}:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks: [frontend, backend]
+
+networks:
+  frontend:
+  egress:
+  backend:
+    internal: true
+
+volumes:
+  postgres_data:
