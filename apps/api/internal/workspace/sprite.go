@@ -1,0 +1,96 @@
+package workspace
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	_ "embed"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+)
+
+//go:embed analyze.py
+var agentScript string
+
+var errAnalysis = errors.New("invalid sprite response")
+
+func analyzeSnapshot(ctx context.Context, archive []byte) (json.RawMessage, error) {
+	name := "signalops-" + hex.EncodeToString(randBytes())
+	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	call := func(ctx context.Context, method, path, mime string, body io.Reader) ([]byte, error) {
+		req, err := http.NewRequestWithContext(ctx, method, "https://api.sprites.dev/v1/sprites"+path, body)
+		if err != nil {
+			return nil, errAnalysis
+		}
+		req.Header.Set("Authorization", "Bearer "+os.Getenv("SPRITES_TOKEN"))
+		req.Header.Set("Content-Type", mime)
+		res, err := client.Do(req)
+		if err != nil {
+			return nil, errAnalysis
+		}
+		defer res.Body.Close()
+		if res.StatusCode < 200 || res.StatusCode >= 300 {
+			return nil, errAnalysis
+		}
+		return io.ReadAll(io.LimitReader(res.Body, 256<<10))
+	}
+	payload, _ := json.Marshal(map[string]string{"name": name})
+	if _, err := call(ctx, "POST", "", "application/json", bytes.NewReader(payload)); err != nil {
+		return nil, err
+	}
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if _, err := call(cleanup, "DELETE", "/"+name, "application/json", nil); err != nil {
+			slog.Warn("sprite cleanup required", "sprite", name)
+		}
+	}()
+
+	// Only base64 literals are interpolated into the program. Secrets never enter URLs.
+	var script bytes.Buffer
+	script.WriteString(agentScript + "\nanalyze(base64.b64decode('")
+	enc := base64.NewEncoder(base64.StdEncoding, &script)
+	_, _ = enc.Write(archive)
+	_ = enc.Close()
+	script.WriteString("'), base64.b64decode('")
+	script.WriteString(base64.StdEncoding.EncodeToString([]byte(os.Getenv("CLAUDE_CODE_OAUTH_TOKEN"))))
+	script.WriteString("').decode())\n")
+	out, err := call(ctx, "POST", "/"+name+"/exec?cmd=python3&stdin=true", "application/octet-stream", &script)
+	if err != nil {
+		return nil, err
+	}
+	return decodeMemory(out)
+}
+
+func randBytes() []byte {
+	b := make([]byte, 12)
+	_, _ = rand.Read(b)
+	return b
+}
+
+func decodeMemory(out []byte) (json.RawMessage, error) {
+	_, tail, ok := bytes.Cut(out, []byte("SIGNALOPS_RESULT:"))
+	value, _, end := bytes.Cut(tail, []byte(":END"))
+	if !ok || !end {
+		return nil, errAnalysis
+	}
+	raw, err := base64.StdEncoding.DecodeString(string(value))
+	var memory map[string]string
+	if err != nil || len(raw) > 65536 || json.Unmarshal(raw, &memory) != nil || len(memory) != 9 {
+		return nil, errAnalysis
+	}
+	for _, key := range []string{"product", "architecture", "directories", "workflows", "endpoints", "database", "dependencies", "authentication", "references"} {
+		if strings.TrimSpace(memory[key]) == "" {
+			return nil, errAnalysis
+		}
+	}
+	return raw, nil
+}

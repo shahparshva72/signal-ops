@@ -88,8 +88,8 @@ variables; they do not load `.env` automatically. Compose reads `.env` itself.
 
 ## Migrations
 
-Create sequential pairs such as `000004_add_projects.up.sql` and
-`000004_add_projects.down.sql` in `apps/api/migrations`. SQL is embedded at build
+Create sequential pairs such as `000005_add_projects.up.sql` and
+`000005_add_projects.down.sql` in `apps/api/migrations`. SQL is embedded at build
 time, so rebuild containers after adding a migration.
 
 ```sh
@@ -393,3 +393,33 @@ To scan Go dependencies against the current vulnerability database:
 ```sh
 go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 ```
+
+## Repository intelligence
+
+For a trusted personal deployment, give the GitHub App **Contents (read-only)**
+and approve the new permission on the installation. Set `SPRITES_TOKEN` and
+`CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`) in the API environment.
+Keep both out of source control. Restrict login with `AUTH_ALLOWED_GITHUB_IDS`.
+This integration uses the operator's credentials for all workspace managers.
+Leave it disabled on public deployments. It requires Python 3.9+ and Claude Code
+on the Sprite PATH. Rebuild the API and apply migration 4 before starting it.
+
+Open a connected repository's **Repository intelligence** panel. An owner or
+admin can select **Analyze repository**. POST to
+`/api/workspaces/{workspaceID}/repositories/{repositoryID}/analysis` returns
+202 with a job ID and pinned commit SHA. GET returns the latest status and
+last successful memory with its own SHA. Both require current GitHub access.
+The panel polls while the job is queued or running. Concurrent requests share
+one active job per workspace repository. Disconnecting deletes the history.
+
+The API sends the full GitHub source archive (24 MiB compressed maximum) to
+a disposable Sprite. A Python script reads regular files without unpacking
+or executing them. Claude receives up to 500 paths and 24 excerpts of up to
+5,000 bytes each with tools disabled. File filters cannot guarantee removal
+of secrets. Only analyze code you can share with both services. Summaries
+are partial, model-generated and stored in PostgreSQL. Review them before use.
+
+One worker runs per API process. Interrupted runs fail after 12 minutes with
+a worker online. Retry manually. Check the Sprites dashboard for orphaned
+`signalops-` instances after a crash or cleanup warning. Rolling migration 4
+back drops all analysis jobs and summaries.

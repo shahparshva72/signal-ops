@@ -25,6 +25,10 @@ export const describeAuditEvent = (event: AuditEvent) => {
   const actor = event.actor?.name ?? "GitHub";
   const metadata = event.metadata;
   switch (event.event_type) {
+    case "repository_analysis_requested":
+      return `${actor} requested analysis of commit ${text(metadata.commit_sha).slice(0, 8)}`;
+    case "repository_analysis_completed":
+      return `Analysis completed for commit ${text(metadata.commit_sha).slice(0, 8)}`;
     case "workspace_created":
       return `${actor} created this workspace`;
     case "workspace_updated":
