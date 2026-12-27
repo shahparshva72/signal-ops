@@ -5,6 +5,10 @@ import type { ApiError } from "./auth-api.ts";
 export type Problem = { readonly message: string; readonly reauthorize: boolean };
 
 const problems: Record<string, Problem> = {
+  analysis_disabled: {
+    message: "Configure Sprites and Claude on the API server to enable analysis.",
+    reauthorize: false,
+  },
   rate_limited: {
     message: "Too many requests. Wait a moment, then try again.",
     reauthorize: false,

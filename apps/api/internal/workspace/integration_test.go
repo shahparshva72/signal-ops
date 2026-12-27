@@ -114,6 +114,8 @@ func newMockGitHub(t *testing.T) *mockGitHub {
 				return
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"repositories": mock.repositories[installation]})
+		case r.URL.Path == "/repositories/99/commits/HEAD":
+			_ = json.NewEncoder(w).Encode(map[string]string{"sha": strings.Repeat("a", 40)})
 		case r.URL.Path == "/user/installations":
 			_ = json.NewEncoder(w).Encode(map[string]any{"installations": []any{}})
 		default:

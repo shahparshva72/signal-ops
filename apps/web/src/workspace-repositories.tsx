@@ -1,3 +1,4 @@
+import { RepositoryAnalysis } from "./repository-analysis.tsx";
 import { useRef, useState } from "react";
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Option } from "effect";
@@ -186,6 +187,13 @@ function ConnectedRepositoryRow({
             </span>
           ) : null}
         </p>
+        {repository.status === "active" && !pending ? (
+          <RepositoryAnalysis
+            workspaceID={workspaceID}
+            repositoryID={repository.id}
+            manager={manager}
+          />
+        ) : null}
         {row?.status === "failed" ? (
           <ProblemNote problem={describeProblem(row.code)} className="mt-2" />
         ) : null}
