@@ -93,9 +93,15 @@ type ExecutionProvider interface {
 
 type spriteProvider struct {
 	transport http.RoundTripper
+	lookup    lookupIP
 }
 
 func (p spriteProvider) Execute(ctx context.Context, program []byte, domains ...string) ([]byte, error) {
+	if len(domains) > 0 {
+		if err := p.checkHosts(ctx, domains); err != nil {
+			return nil, err
+		}
+	}
 	name := "signalops-" + hex.EncodeToString(randBytes())
 	client := http.Client{Transport: p.transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	call := func(ctx context.Context, method, path, mime string, body io.Reader) ([]byte, error) {
@@ -105,7 +111,7 @@ func (p spriteProvider) Execute(ctx context.Context, program []byte, domains ...
 		}
 		req.Header.Set("Authorization", "Bearer "+os.Getenv("SPRITES_TOKEN"))
 		req.Header.Set("Content-Type", mime)
-		if method == "POST" && len(domains) > 0 {
+		if policyPath(path) {
 			req.Header.Set("Sprites-Api-Version", "2026-12-01")
 		}
 		res, err := client.Do(req)
@@ -131,15 +137,17 @@ func (p spriteProvider) Execute(ctx context.Context, program []byte, domains ...
 	}()
 
 	if len(domains) > 0 {
-		rules := make([]map[string]any, 0, len(domains))
-		for _, domain := range domains {
-			if !allowedHost(domain) {
-				return nil, errConfig
-			}
-			rules = append(rules, map[string]any{"domain": domain, "port": 443})
+		policy := networkFor(domains)
+		body, _ := json.Marshal(policy)
+		path := "/" + name + "/policy/network"
+		if _, err := call(ctx, "POST", path, "application/json", bytes.NewReader(body)); err != nil {
+			return nil, errPolicy
 		}
-		policy, _ := json.Marshal(map[string]any{"rules": rules})
-		if _, err := call(ctx, "POST", "/"+name+"/policy/network", "application/json", bytes.NewReader(policy)); err != nil {
+		readback, err := call(ctx, "GET", path, "application/json", nil)
+		if err != nil || !policy.matches(readback) {
+			return nil, errPolicy
+		}
+		if err := p.checkHosts(ctx, domains); err != nil {
 			return nil, err
 		}
 	}

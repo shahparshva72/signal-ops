@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"os"
 	"regexp"
 	"slices"
 	"time"
@@ -23,9 +22,6 @@ type mcpRun struct{ id, ws, source, actor, action string }
 
 // Jobs are claimed atomically across API replicas. No transaction spans Sprite I/O.
 func (h *Handler) RunMCP(ctx context.Context) {
-	if os.Getenv("SPRITES_TOKEN") == "" {
-		return
-	}
 	tick := time.NewTicker(5 * time.Second)
 	defer tick.Stop()
 	for {
@@ -42,6 +38,11 @@ func (h *Handler) RunMCP(ctx context.Context) {
 
 func (h *Handler) processMCP(ctx context.Context) error {
 	db := h.service.store.db
+	if !mcpEnabled() {
+		_, err := db.Exec(ctx, `UPDATE mcp_runs SET status='failed', failure='mcp_disabled',finished_at=now()
+ WHERE (status='queued' AND created_at<now()-interval '15 minutes') OR (status='running' AND started_at<now()-interval '7 minutes')`)
+		return err
+	}
 	if _, err := db.Exec(ctx, `UPDATE mcp_runs SET status='failed',failure='interrupted',finished_at=now()
  WHERE status='running' AND started_at<now()-interval '7 minutes'`); err != nil {
 		return err
@@ -60,9 +61,14 @@ func (h *Handler) processMCP(ctx context.Context) error {
 		return err
 	}
 	var j mcpRun
-	err := db.QueryRow(ctx, `UPDATE mcp_runs SET status='running',started_at=now() WHERE id=(
- SELECT id FROM mcp_runs WHERE status='queued' ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
+	err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SELECT singleton FROM mcp_policy WHERE singleton FOR UPDATE"); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `UPDATE mcp_runs SET status='running',started_at=now() WHERE id=(
+ SELECT q.id FROM mcp_runs q WHERE q.status='queued' AND NOT EXISTS(SELECT 1 FROM mcp_runs a WHERE a.workspace_id=q.workspace_id AND a.status='running') ORDER BY q.created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
  RETURNING id::text,workspace_id::text,source_id::text,coalesce(actor_id::text,''),action`).Scan(&j.id, &j.ws, &j.source, &j.actor, &j.action)
+	})
 	if err != nil {
 		return err
 	}
@@ -116,6 +122,13 @@ func (h *Handler) executeMCP(ctx context.Context, j mcpRun) string {
 	if err != nil || json.Unmarshal(raw, &settings) != nil {
 		return "credentials"
 	}
+	if !mcpEnabled() {
+		return "mcp_disabled"
+	}
+	policy, err := readPolicy(ctx, db)
+	if err != nil || policy.permits(settings.Connection) != nil {
+		return "policy_denied"
+	}
 	p, ok := settings.resolve(name)
 	discover := j.action == "discover"
 	if !ok || !bytes.Equal(hash, p.hash()) || (!discover && (tool == "" || (settings.Connection == nil && !slices.Contains(p.Tools, tool)))) {
@@ -124,6 +137,12 @@ func (h *Handler) executeMCP(ctx context.Context, j mcpRun) string {
 	program := mcpProgram(p, settings, tool, discover)
 	out, err := h.execution.Execute(ctx, program, p.Domains...)
 	if err != nil {
+		if errors.Is(err, errDestination) {
+			return "unsafe_or_unresolved_host"
+		}
+		if errors.Is(err, errPolicy) {
+			return "network_policy_failed"
+		}
 		return "sprite_failed"
 	}
 	_, tail, ok := bytes.Cut(out, []byte("MCP_RESULT:"))

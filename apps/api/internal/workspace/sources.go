@@ -9,7 +9,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"os"
+
 	"strings"
 	"unicode"
 
@@ -48,7 +48,11 @@ func (h *Handler) createSource(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &input) {
 		return
 	}
-	if input.Connection != nil && (input.Kind != "mcp" || os.Getenv("SPRITES_TOKEN") == "") {
+	if input.Connection != nil && !mcpEnabled() {
+		h.writeError(w, errMCPDisabled)
+		return
+	}
+	if input.Connection != nil && input.Kind != "mcp" {
 		respond.Error(w, 400, "mcp_config")
 		return
 	}
@@ -67,6 +71,15 @@ func (h *Handler) createSource(w http.ResponseWriter, r *http.Request) {
 	err := pgx.BeginFunc(ctx, h.service.store.db, func(tx pgx.Tx) error {
 		if _, err := lockAndAuthorize(ctx, tx, m.WorkspaceID, m.UserID, permManageRepositories); err != nil {
 			return err
+		}
+		if input.Kind == "mcp" {
+			var full bool
+			if err := tx.QueryRow(ctx, `SELECT count(*) >= (SELECT sources FROM mcp_policy WHERE singleton) FROM signal_sources WHERE workspace_id=$1 AND kind='mcp'`, m.WorkspaceID).Scan(&full); err != nil {
+				return err
+			}
+			if full {
+				return errMCPSources
+			}
 		}
 		err := tx.QueryRow(ctx, `SELECT gen_random_uuid()::text FROM workspace_repositories
 			WHERE workspace_id=$1 AND github_repository_id=$2 AND status='active' FOR UPDATE`,

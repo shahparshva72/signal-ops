@@ -28,7 +28,7 @@ type mcpProfile struct {
 
 func profiles() map[string]mcpProfile {
 	var result map[string]mcpProfile
-	if os.Getenv("SPRITES_TOKEN") == "" || json.Unmarshal([]byte(os.Getenv("MCP_PROFILES")), &result) != nil {
+	if !mcpEnabled() || json.Unmarshal([]byte(os.Getenv("MCP_PROFILES")), &result) != nil {
 		return nil
 	}
 	for name, p := range result {
@@ -106,7 +106,7 @@ func (h *Handler) managedMCP(w http.ResponseWriter, r *http.Request) {
 			names = append(names, name)
 		}
 		slices.Sort(names)
-		respond.JSON(w, 200, map[string]any{"enabled": os.Getenv("SPRITES_TOKEN") != "", "profiles": names, "binding": view})
+		respond.JSON(w, 200, map[string]any{"enabled": mcpEnabled(), "profiles": names, "binding": view})
 		return
 	}
 	var input mcpRequest
@@ -146,6 +146,9 @@ func (h *Handler) managedMCP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) changeMCP(ctx context.Context, tx pgx.Tx, m membership, id string, input mcpRequest) error {
+	if input.Action != "pause" && !mcpEnabled() {
+		return errMCPDisabled
+	}
 	ws := m.WorkspaceID
 	// Serialize with the scheduler before checking for an in-flight job.
 	var name string
@@ -166,15 +169,22 @@ func (h *Handler) changeMCP(ctx context.Context, tx pgx.Tx, m membership, id str
 	if busy {
 		return errBusy
 	}
+	policy, err := readPolicy(ctx, tx)
+	if err != nil {
+		return err
+	}
 	cipher, err := h.sourceCipher()
 	if err != nil {
 		return err
 	}
 	aad := sourceContext(ws, id, "managed-mcp")
 	if input.Action == "discover" {
+		if err := policy.permits(input.Connection); err != nil {
+			return err
+		}
 		p, ok := input.resolve(input.Profile)
 		if input.Connection != nil {
-			if os.Getenv("SPRITES_TOKEN") == "" || input.Profile != "" {
+			if !mcpEnabled() || input.Profile != "" {
 				return errConfig
 			}
 			input.Profile = "workspace:" + input.Connection.Transport
@@ -194,6 +204,9 @@ func (h *Handler) changeMCP(ctx context.Context, tx pgx.Tx, m membership, id str
 		var old mcpSettings
 		if err != nil || json.Unmarshal(raw, &old) != nil {
 			return errConfig
+		}
+		if err := policy.permits(old.Connection); err != nil {
+			return err
 		}
 		p, ok := old.resolve(name)
 		if !ok || !bytes.Equal(p.hash(), fingerprint) {
@@ -234,6 +247,9 @@ func (h *Handler) changeMCP(ctx context.Context, tx pgx.Tx, m membership, id str
 			return errConfig
 		}
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO mcp_runs(workspace_id,source_id,actor_id,action) VALUES($1,$2,$3,$4)`, ws, id, m.UserID, input.Action)
+	tag, err := tx.Exec(ctx, `INSERT INTO mcp_runs(workspace_id,source_id,actor_id,action) VALUES($1,$2,$3,$4)`, ws, id, m.UserID, input.Action)
+	if err == nil && tag.RowsAffected() == 0 {
+		return errMCPBudget
+	}
 	return err
 }

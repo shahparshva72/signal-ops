@@ -1,3 +1,5 @@
+import { ExecutionPolicy, policyFor } from "./mcp-policy.tsx";
+import { resetOnSuccess } from "./form-submit.ts";
 import { ConnectionFields, connectionInput } from "./mcp-connection.tsx";
 import { ManagedMCP } from "./managed-mcp.tsx";
 import { useState } from "react";
@@ -67,7 +69,7 @@ const projectsFor = Atom.family((path: string) =>
 );
 
 function SentryProjects({ path }: { path: string }) {
-  const fetchProjects = useAtomSet(projectsFor(path));
+  const fetchProjects = useAtomSet(projectsFor(path), { mode: "promiseExit" });
   const projects = useAtomValue(projectsFor(path));
   const problem = resultProblem(projects);
   return (
@@ -79,11 +81,13 @@ function SentryProjects({ path }: { path: string }) {
           onSubmit={(event) => {
             event.preventDefault();
             const fields = new FormData(event.currentTarget);
-            fetchProjects({
-              organization: String(fields.get("organization")),
-              token: String(fields.get("token")),
-            });
-            event.currentTarget.reset();
+            void resetOnSuccess(
+              event.currentTarget,
+              fetchProjects({
+                organization: String(fields.get("organization")),
+                token: String(fields.get("token")),
+              }),
+            );
           }}
         >
           <input
@@ -152,6 +156,9 @@ export function WorkspaceSignals({
   const repositories = useAtomValue(workspaceRepositoriesFor(workspaceID));
   const action = actionsFor(path + "#" + userID);
   const send = useAtomSet(action);
+  const create = useAtomSet(action, { mode: "promiseExit" });
+  const access = useAtomValue(policyFor(path));
+  const canRun = access._tag === "Success" && access.value?.enabled;
   const result = useAtomValue(action);
   const [kind, setKind] = useState("sentry");
   const [filter, setFilter] = useState("");
@@ -189,6 +196,7 @@ export function WorkspaceSignals({
       ) : null}
       {integrations && manager && data ? (
         <div className="space-y-4">
+          <ExecutionPolicy path={path} />
           <h3 className="font-semibold">Native integrations</h3>
           <p>
             GitHub ·{" "}
@@ -265,18 +273,20 @@ export function WorkspaceSignals({
                 onSubmit={(event) => {
                   event.preventDefault();
                   const form = new FormData(event.currentTarget);
-                  send({
-                    method: "POST",
-                    suffix: "/sources",
-                    body: {
-                      kind,
-                      project: form.get("project"),
-                      repository_id: Number(form.get("repository")),
-                      secret: form.get("secret") ?? "",
-                      ...(kind === "mcp" && !local ? connectionInput(form) : {}),
-                    },
-                  });
-                  event.currentTarget.reset();
+                  void resetOnSuccess(
+                    event.currentTarget,
+                    create({
+                      method: "POST",
+                      suffix: "/sources",
+                      body: {
+                        kind,
+                        project: form.get("project"),
+                        repository_id: Number(form.get("repository")),
+                        secret: form.get("secret") ?? "",
+                        ...(kind === "mcp" && !local ? connectionInput(form) : {}),
+                      },
+                    }),
+                  );
                 }}
               >
                 <input
@@ -332,7 +342,11 @@ export function WorkspaceSignals({
                   Signal titles are visible to workspace members. Redact sensitive data before
                   sending.
                 </p>
-                <button type="submit" disabled={result.waiting} className="button">
+                <button
+                  type="submit"
+                  disabled={result.waiting || (kind === "mcp" && !local && !canRun)}
+                  className="button"
+                >
                   {kind === "mcp" && !local ? "Connect and discover tools" : "Connect source"}
                 </button>
               </form>

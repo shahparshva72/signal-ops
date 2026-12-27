@@ -1,3 +1,4 @@
+import { resetOnSuccess } from "./form-submit.ts";
 import { ConnectionFields, connectionInput } from "./mcp-connection.tsx";
 import { useEffect, useRef, useState } from "react";
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
@@ -65,15 +66,16 @@ function Panel({ path, onIngest }: { path: string; onIngest: () => void }) {
   const view = useAtomValue(viewFor(path));
   const refresh = useAtomRefresh(viewFor(path));
   const update = useAtomSet(updateFor(path));
+  const connect = useAtomSet(updateFor(path), { mode: "promiseExit" });
   const result = useAtomValue(updateFor(path));
   const [invalid, setInvalid] = useState(false);
   const problem = resultProblem(view) ?? resultProblem(result);
   const data = view._tag === "Success" ? view.value : null;
   const binding = data?.binding;
   const last = binding?.runs[0];
-  const pending = last?.status === "queued" || last?.status === "running";
+  const pending = data?.enabled && (last?.status === "queued" || last?.status === "running");
   const observed = useRef("");
-  const busy = pending || result.waiting || view.waiting;
+  const busy = !data?.enabled || pending || result.waiting || view.waiting;
   useEffect(() => {
     if (!pending || view.waiting) return;
     const timer = window.setTimeout(refresh, 5000);
@@ -123,11 +125,13 @@ function Panel({ path, onIngest }: { path: string; onIngest: () => void }) {
                   )
                     return;
                   const form = new FormData(event.currentTarget);
-                  update({
-                    action: "discover",
-                    ...connectionInput(form),
-                  });
-                  event.currentTarget.reset();
+                  void resetOnSuccess(
+                    event.currentTarget,
+                    connect({
+                      action: "discover",
+                      ...connectionInput(form),
+                    }),
+                  );
                 }}
               >
                 <ConnectionFields profiles={data.profiles} />

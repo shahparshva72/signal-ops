@@ -47,6 +47,18 @@ func TestSignalsLifecycle(t *testing.T) {
 		t.Fatal("invalid server accepted", r.Code)
 	}
 	t.Setenv("MCP_PROFILES", "")
+	if r := owner.request("POST", root+"/sources", custom); r.Code != 403 {
+		t.Fatal("unapproved endpoint accepted", r.Code)
+	}
+	policy := `{"hosts":["mcp.example.org"],"packages":[],"sources":5,"daily":100,"global_daily":1000}`
+	t.Setenv("MCP_OPERATOR_GITHUB_ID", "1002")
+	if r := owner.request("PUT", root+"/mcp-policy", policy); r.Code != 403 {
+		t.Fatal("workspace owner escalated")
+	}
+	t.Setenv("MCP_OPERATOR_GITHUB_ID", "1001")
+	if r := owner.request("PUT", root+"/mcp-policy", policy); r.Code != 200 {
+		t.Fatal(r.Code, r.Body.String())
+	}
 	customResponse := owner.request("POST", root+"/sources", custom)
 	var fresh struct{ ID string }
 	if customResponse.Code != 201 || json.Unmarshal(customResponse.Body.Bytes(), &fresh) != nil {
@@ -56,6 +68,12 @@ func TestSignalsLifecycle(t *testing.T) {
 		t.Fatal(r.Code)
 	}
 	t.Setenv("MCP_PROFILES", `{"demo":{"url":"https://example.org/mcp","tools":["alerts"]}}`)
+	if r := owner.request("PUT", root+"/mcp-policy", strings.Replace(policy, `"sources":5`, `"sources":2`, 1)); r.Code != 200 {
+		t.Fatal(r.Body.String())
+	}
+	if r := owner.request("POST", root+"/sources", strings.Replace(src, "ops", "third", 1)); r.Code != 409 || responseError(r) != "mcp_source_limit" {
+		t.Fatal("source limit not enforced", r.Code, r.Body.String())
+	}
 	managed := root + "/sources/" + created.ID + "/mcp"
 	discover := `{"action":"discover","profile":"demo","token":"do-not-return"}`
 	if r := member.request("GET", managed, ""); r.Code != 403 {

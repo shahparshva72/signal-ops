@@ -88,8 +88,8 @@ variables; they do not load `.env` automatically. Compose reads `.env` itself.
 
 ## Migrations
 
-Create sequential pairs such as `000007_add_projects.up.sql` and
-`000007_add_projects.down.sql` in `apps/api/migrations`. SQL is embedded at build
+Create sequential pairs such as `000008_add_projects.up.sql` and
+`000008_add_projects.down.sql` in `apps/api/migrations`. SQL is embedded at build
 time, so rebuild containers after adding a migration.
 
 ```sh
@@ -428,7 +428,7 @@ back drops all analysis jobs and summaries.
 
 ## Signals and connectors
 
-Apply migrations through version 6 and restart the API. Connect a GitHub repository. In **Integrations → Add integration**, choose a provider, select the project and repository, and enter a
+Apply migrations through version 7 and restart the API. Connect a GitHub repository. In **Integrations → Add integration**, choose a provider, select the project and repository, and enter a
 unique secret. Owners and admins manage connections. All workspace members can read
 the latest 100 grouped signals across active repositories. Titles may contain private
 data. Redact upstream and send only what the whole workspace can see.
@@ -521,10 +521,19 @@ deduplication and grouping for every provider.
 
 ### Managed MCP on Fly Sprites
 
-To run without a local scheduler, rebuild the API and apply migration 6.
-The API needs `SPRITES_TOKEN`. Set up individual servers from the dashboard.
-No additional environment variables, database migrations or deployment restarts
-are required to add or change servers once the feature is running.
+Rebuild the API and apply migrations through version 7. Set `SPRITES_TOKEN` and
+`MCP_OPERATOR_GITHUB_ID` (the deployment operator's numeric GitHub user ID)
+and restart. That user must also be a workspace owner or admin. Under
+**Integrations → Deployment-wide MCP policy**, approve exact trusted hostnames
+and pinned packages. Both lists start empty. Changes apply across workspaces
+without a restart. Approve only domains with trusted DNS and packages whose
+code, dependencies and supported arguments you trust with connector secrets.
+
+Defaults allow five MCP sources per workspace, 100 admissions per workspace and
+1,000 across the deployment per UTC day. Adjust these in the same panel.
+Discovery, manual and scheduled runs share the budget. Deletion does not refund
+usage. Over-budget requests return HTTP 429 and scheduled runs skip admission.
+Without a Sprite token you can still pause schedules.
 
 1. Open **Integrations → Add integration → Custom MCP server** as a workspace
    owner or admin. Name the connection and choose an active GitHub repository.
@@ -554,7 +563,10 @@ are required to add or change servers once the feature is running.
 New server definitions, credentials, arguments and mappings are encrypted in the
 workspace's existing MCP binding. They are never returned to the browser. The
 Sprite must accept a network policy before the API sends the execution script.
-The policy allows HTTPS to Python dependency registries, the npm registry for npm
+The API verifies the installed allow rules and final deny rule by reading them
+back before execution. It checks all DNS answers for public addresses before
+provisioning and again before execution. These checks cannot pin the addresses
+resolved inside Fly. The policy allows HTTPS to Python dependency registries, the npm registry for npm
 packages, and the configured endpoint or stdio hosts. Use only trusted packages,
 servers and workspace managers. Managers can incur costs, choose destinations and
 run third-party code with the supplied connector credential.
@@ -571,5 +583,14 @@ No public callback, Claude token or model call is required. Server-side limits
 include ten discovery pages, 100 records, 512 KiB of results and a five-minute
 execution timeout. The dashboard shows ten recent runs and safe failure codes.
 Records count includes retries. Check the Sprites dashboard for orphaned
-instances after crashes or cleanup warnings. Rolling back migration 6 removes
+instances after crashes or cleanup warnings. Rolling back migration 7 drops policy
+and usage data. Rolling back migration 6 removes
 managed schedules and history but preserves source webhooks and existing signals.
+
+### Connector regression checks
+
+After building the web app, run `python3 tools/check_connector_forms.py` with
+Python Playwright and Chromium installed. The browser test mocks the API.
+For a billable network check with `SPRITES_TOKEN` exported, run
+`SIGNALOPS_LIVE_POLICY=1 go test ./apps/api/internal/workspace -run '^TestLiveSpriteNetworkPolicy$' -count=1 -v`.
+This creates a temporary Sprite and requests deletion on exit.

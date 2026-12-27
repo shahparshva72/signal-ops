@@ -25,6 +25,8 @@ export const describeAuditEvent = (event: AuditEvent) => {
   const actor = event.actor?.name ?? "GitHub";
   const metadata = event.metadata;
   switch (event.event_type) {
+    case "mcp_policy_updated":
+      return `${actor} updated the deployment MCP policy`;
     case "mcp_discover":
       return `${actor} requested MCP tool discovery`;
     case "mcp_run":

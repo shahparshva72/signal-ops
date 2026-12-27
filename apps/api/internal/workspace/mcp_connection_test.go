@@ -39,7 +39,7 @@ func TestConnections(t *testing.T) {
 
 func TestNetworkPolicyRequiredBeforeExecution(t *testing.T) {
 	var policy, deleted bool
-	provider := spriteProvider{transport: mockSpriteHTTP(func(req *http.Request) (*http.Response, error) {
+	provider := spriteProvider{lookup: publicLookup, transport: mockSpriteHTTP(func(req *http.Request) (*http.Response, error) {
 		status := 200
 		if strings.HasSuffix(req.URL.Path, "/policy/network") {
 			body, _ := io.ReadAll(req.Body)
@@ -56,5 +56,25 @@ func TestNetworkPolicyRequiredBeforeExecution(t *testing.T) {
 	})}
 	if _, err := provider.Execute(context.Background(), []byte("pass"), "mcp.example.org"); err == nil || !policy || !deleted {
 		t.Fatal("policy failure must abort and clean up")
+	}
+}
+
+func TestOperatorAllowList(t *testing.T) {
+	p := mcpPolicy{Hosts: []string{"api.example.org"}, Packages: []string{"@team/server@1.2.3"}}
+	c := &mcpConnection{Transport: "npm", Package: "@team/server@1.2.3", Hosts: []string{"api.example.org"}}
+	if (mcpPolicy{}).permits(c) != errMCPPackage {
+		t.Fatal("packages must be opt-in")
+	}
+	if p.permits(c) != nil {
+		t.Fatal("approved package rejected")
+	}
+	c.Package = "@team/server@1.2.4"
+	if p.permits(c) != errMCPPackage {
+		t.Fatal("different version accepted")
+	}
+	c.Package = "@team/server@1.2.3"
+	c.Hosts = []string{"other.example.org"}
+	if p.permits(c) != errMCPHost {
+		t.Fatal("unapproved host accepted")
 	}
 }

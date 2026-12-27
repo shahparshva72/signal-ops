@@ -98,6 +98,7 @@ func TestManagedMCP(t *testing.T) {
 	}
 	// Replace a legacy profile entirely from workspace settings.
 	t.Setenv("MCP_PROFILES", "")
+	exec("UPDATE mcp_policy SET hosts=ARRAY['mcp.example.org']")
 	f.output = `["alerts"]`
 	apply(mcpRequest{Action: "discover", mcpSettings: mcpSettings{Connection: &mcpConnection{Transport: "https", Endpoint: "https://mcp.example.org/mcp"}, Token: "protected"}})
 	process()
@@ -117,6 +118,39 @@ func TestManagedMCP(t *testing.T) {
 	}
 	if err := tx.QueryRow(ctx, "SELECT interval_minutes FROM mcp_bindings WHERE source_id=$1", id).Scan(&n); err != nil || n != 60 {
 		t.Fatal(err, n)
+	}
+
+	t.Setenv("SPRITES_TOKEN", "")
+	for _, action := range []string{"save", "run", "frequency", "discover"} {
+		if err := h.changeMCP(ctx, tx, m, id, mcpRequest{Action: action}); !errors.Is(err, errMCPDisabled) {
+			t.Fatalf("disabled %s: %v", action, err)
+		}
+	}
+	apply(mcpRequest{Action: "pause"})
+	t.Setenv("SPRITES_TOKEN", "fake")
+	apply(mcpRequest{Action: "run"})
+	exec("UPDATE mcp_runs SET created_at=now()-interval '16 minutes' WHERE status='queued'")
+	t.Setenv("SPRITES_TOKEN", "")
+	process()
+	if err := tx.QueryRow(ctx, "SELECT count(*) FROM mcp_runs WHERE failure='mcp_disabled'").Scan(&n); err != nil || n != 1 {
+		t.Fatal("disabled queue recovery failed", n, err)
+	}
+	t.Setenv("SPRITES_TOKEN", "fake")
+	exec("UPDATE mcp_policy SET daily=1")
+	if err := h.changeMCP(ctx, tx, m, id, mcpRequest{Action: "run"}); !errors.Is(err, errMCPBudget) {
+		t.Fatal("manual quota bypass", err)
+	}
+	exec("UPDATE mcp_bindings SET interval_minutes=15,next_run=now()")
+	if err := h.processMCP(ctx); err == nil || f.calls != 5 {
+		t.Fatal("scheduled quota bypass", err, f.calls)
+	}
+	exec("UPDATE mcp_policy SET daily=100,global_daily=1")
+	if err := h.changeMCP(ctx, tx, m, id, mcpRequest{Action: "discover", mcpSettings: mcpSettings{Connection: &mcpConnection{Transport: "https", Endpoint: "https://mcp.example.org/mcp"}}}); !errors.Is(err, errMCPBudget) {
+		t.Fatal("global quota bypass", err)
+	}
+	exec("DELETE FROM signal_sources WHERE id=$1", id)
+	if err := tx.QueryRow(ctx, "SELECT runs FROM mcp_usage WHERE workspace_id=$1", m.WorkspaceID).Scan(&n); err != nil || n < 5 {
+		t.Fatal("source removal reset quota", n, err)
 	}
 
 }

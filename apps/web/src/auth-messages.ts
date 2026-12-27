@@ -5,6 +5,34 @@ import type { ApiError } from "./auth-api.ts";
 export type Problem = { readonly message: string; readonly reauthorize: boolean };
 
 const problems: Record<string, Problem> = {
+  mcp_disabled: {
+    message:
+      "Managed runs are disabled. The operator must configure Sprites before scheduling or running tools.",
+    reauthorize: false,
+  },
+  mcp_daily_limit: {
+    message:
+      "Daily MCP budget reached. Check the workspace and deployment limits or retry after midnight UTC.",
+    reauthorize: false,
+  },
+  mcp_source_limit: {
+    message: "This workspace has reached its MCP source limit.",
+    reauthorize: false,
+  },
+  mcp_host_denied: {
+    message:
+      "This hostname is not approved. Check the server URL and outbound hosts with the deployment operator.",
+    reauthorize: false,
+  },
+  mcp_package_denied: {
+    message: "The deployment operator must approve this exact package and version.",
+    reauthorize: false,
+  },
+  invalid_mcp_policy: {
+    message:
+      "Use exact public hostnames, pinned package versions and positive limits within the displayed ranges.",
+    reauthorize: false,
+  },
   mcp_busy: {
     message: "A run is already active. Refresh runs to see its status.",
     reauthorize: false,
