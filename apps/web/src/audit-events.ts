@@ -25,6 +25,16 @@ export const describeAuditEvent = (event: AuditEvent) => {
   const actor = event.actor?.name ?? "GitHub";
   const metadata = event.metadata;
   switch (event.event_type) {
+    case "mcp_discover":
+      return `${actor} requested MCP tool discovery`;
+    case "mcp_run":
+      return `${actor} queued an MCP run`;
+    case "mcp_pause":
+      return `${actor} paused scheduled MCP runs`;
+    case "mcp_save":
+      return `${actor} updated MCP monitoring`;
+    case "mcp_completed":
+      return "MCP execution completed";
     case "source_added":
       return `${actor} connected a ${text(metadata.kind)} source`;
     case "source_removed":

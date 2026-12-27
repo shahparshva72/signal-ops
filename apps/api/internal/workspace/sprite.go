@@ -28,37 +28,6 @@ func analyzeSnapshot(ctx context.Context, archive []byte) (json.RawMessage, erro
 	if err != nil {
 		return nil, err
 	}
-	name := "signalops-" + hex.EncodeToString(randBytes())
-	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	call := func(ctx context.Context, method, path, mime string, body io.Reader) ([]byte, error) {
-		req, err := http.NewRequestWithContext(ctx, method, "https://api.sprites.dev/v1/sprites"+path, body)
-		if err != nil {
-			return nil, errAnalysis
-		}
-		req.Header.Set("Authorization", "Bearer "+os.Getenv("SPRITES_TOKEN"))
-		req.Header.Set("Content-Type", mime)
-		res, err := client.Do(req)
-		if err != nil {
-			return nil, errAnalysis
-		}
-		defer res.Body.Close()
-		if res.StatusCode < 200 || res.StatusCode >= 300 {
-			return nil, errAnalysis
-		}
-		return io.ReadAll(io.LimitReader(res.Body, 256<<10))
-	}
-	payload, _ := json.Marshal(map[string]string{"name": name})
-	if _, err := call(ctx, "POST", "", "application/json", bytes.NewReader(payload)); err != nil {
-		return nil, err
-	}
-	defer func() {
-		cleanup, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		if _, err := call(cleanup, "DELETE", "/"+name, "application/json", nil); err != nil {
-			slog.Warn("sprite cleanup required", "sprite", name)
-		}
-	}()
-
 	// Only base64 literals are interpolated into the program. Secrets never enter URLs.
 	var script bytes.Buffer
 	script.WriteString(agentScript + "\nanalyze(base64.b64decode('")
@@ -70,7 +39,7 @@ func analyzeSnapshot(ctx context.Context, archive []byte) (json.RawMessage, erro
 	script.WriteString("').decode(), base64.b64decode('")
 	script.WriteString(base64.StdEncoding.EncodeToString([]byte(model)))
 	script.WriteString("').decode())\n")
-	out, err := call(ctx, "POST", "/"+name+"/exec?cmd=python3&stdin=true", "application/octet-stream", &script)
+	out, err := (spriteProvider{}).Execute(ctx, script.Bytes())
 	if err != nil {
 		return nil, err
 	}
@@ -115,4 +84,48 @@ func decodeMemory(out []byte) (json.RawMessage, error) {
 		}
 	}
 	return raw, nil
+}
+
+// ExecutionProvider owns a single disposable execution environment per invocation.
+type ExecutionProvider interface {
+	Execute(context.Context, []byte) ([]byte, error)
+}
+
+type spriteProvider struct {
+	transport http.RoundTripper
+}
+
+func (p spriteProvider) Execute(ctx context.Context, program []byte) ([]byte, error) {
+	name := "signalops-" + hex.EncodeToString(randBytes())
+	client := http.Client{Transport: p.transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	call := func(ctx context.Context, method, path, mime string, body io.Reader) ([]byte, error) {
+		req, err := http.NewRequestWithContext(ctx, method, "https://api.sprites.dev/v1/sprites"+path, body)
+		if err != nil {
+			return nil, errAnalysis
+		}
+		req.Header.Set("Authorization", "Bearer "+os.Getenv("SPRITES_TOKEN"))
+		req.Header.Set("Content-Type", mime)
+		res, err := client.Do(req)
+		if err != nil {
+			return nil, errAnalysis
+		}
+		defer res.Body.Close()
+		if res.StatusCode < 200 || res.StatusCode >= 300 {
+			return nil, errAnalysis
+		}
+		return io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	}
+	payload, _ := json.Marshal(map[string]string{"name": name})
+	if _, err := call(ctx, "POST", "", "application/json", bytes.NewReader(payload)); err != nil {
+		return nil, err
+	}
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if _, err := call(cleanup, "DELETE", "/"+name, "application/json", nil); err != nil {
+			slog.Warn("sprite cleanup required", "sprite", name)
+		}
+	}()
+
+	return call(ctx, "POST", "/"+name+"/exec?cmd=python3&stdin=true", "application/octet-stream", bytes.NewReader(program))
 }

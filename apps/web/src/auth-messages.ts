@@ -5,6 +5,15 @@ import type { ApiError } from "./auth-api.ts";
 export type Problem = { readonly message: string; readonly reauthorize: boolean };
 
 const problems: Record<string, Problem> = {
+  mcp_busy: {
+    message: "A run is already active. Refresh runs to see its status.",
+    reauthorize: false,
+  },
+  mcp_config: {
+    message:
+      "Check the server profile, selected tool and field mapping. Reconnect if the operator changed the profile.",
+    reauthorize: false,
+  },
   sentry_unavailable: {
     message:
       "Could not list projects. Check the organization and Sentry read token, or enter a project ID manually.",

@@ -1,3 +1,4 @@
+import { ManagedMCP } from "./managed-mcp.tsx";
 import { useState } from "react";
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Effect, Schema } from "effect";
@@ -181,6 +182,9 @@ export function WorkspaceSignals({ workspaceID, userID }: { workspaceID: string;
               <code className="block break-all text-sm">
                 {window.location.origin}/api/ingest/{source.id}
               </code>
+              {source.kind === "mcp" ? (
+                <ManagedMCP path={path + "/sources/" + source.id + "/mcp"} onIngest={refresh} />
+              ) : null}
               <button
                 type="button"
                 className="button"

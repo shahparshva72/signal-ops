@@ -19,12 +19,13 @@ import (
 )
 
 type Handler struct {
-	service service
-	auth    *auth.Handler
+	execution ExecutionProvider
+	service   service
+	auth      *auth.Handler
 }
 
 func New(db auth.Database, authentication *auth.Handler) *Handler {
-	h := &Handler{service: service{store: store{db: db}}, auth: authentication}
+	h := &Handler{execution: spriteProvider{}, service: service{store: store{db: db}}, auth: authentication}
 	authentication.Store.OnLogin = func(ctx context.Context, tx pgx.Tx, user auth.User) error {
 		return h.service.firstLogin(ctx, tx, user.ID, user.Login)
 	}
@@ -57,6 +58,8 @@ func (h *Handler) Routes() http.Handler {
 		r.Post("/signals/{signalID}/investigate", h.startInvestigation)
 		r.Post("/sources/sentry/projects", h.sentryProjects)
 		r.Post("/sources", h.createSource)
+		r.Get("/sources/{sourceID}/mcp", h.managedMCP)
+		r.Post("/sources/{sourceID}/mcp", h.managedMCP)
 		r.Delete("/sources/{sourceID}", h.deleteSource)
 		r.Get("/audit-events", h.auditEvents)
 	})

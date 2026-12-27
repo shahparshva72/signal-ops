@@ -40,6 +40,28 @@ func TestSignalsLifecycle(t *testing.T) {
 	if r := owner.request("POST", root+"/sources", src); r.Code != 409 {
 		t.Fatal("duplicate source accepted")
 	}
+	t.Setenv("SPRITES_TOKEN", "fake")
+	t.Setenv("MCP_PROFILES", `{"demo":{"url":"https://example.org/mcp","tools":["alerts"]}}`)
+	managed := root + "/sources/" + created.ID + "/mcp"
+	discover := `{"action":"discover","profile":"demo","token":"do-not-return"}`
+	if r := member.request("GET", managed, ""); r.Code != 403 {
+		t.Fatal("member accessed configuration")
+	}
+	if r := member.request("POST", managed, discover); r.Code != 403 {
+		t.Fatal("member started discovery")
+	}
+	if r := owner.requestCSRF("POST", managed, discover, false); r.Code != 403 {
+		t.Fatal("CSRF missing")
+	}
+	if r := owner.request("POST", managed, `{"action":"discover","profile":"demo","command":"bad"}`); r.Code != 400 {
+		t.Fatal("untrusted command accepted")
+	}
+	if r := owner.request("POST", managed, discover); r.Code != 200 {
+		t.Fatal(r.Code, r.Body.String())
+	}
+	if r := owner.request("GET", managed, ""); r.Code != 200 || !strings.Contains(r.Body.String(), "queued") || strings.Contains(r.Body.String(), "do-not-return") {
+		t.Fatal(r.Code, r.Body.String())
+	}
 	post := func(id, token string, want int) {
 		t.Helper()
 		req := httptest.NewRequest("POST", "/api/ingest/"+created.ID, strings.NewReader(`{"title":"timeout","id":"`+id+`","payload":"raw-secret"}`))
