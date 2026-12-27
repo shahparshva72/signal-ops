@@ -2,7 +2,7 @@
 
 - Go module at the repository root; API entrypoints in `apps/api/cmd`.
 - pnpm workspace with the React/Vite frontend in `apps/web`.
-- Use Node 26+, Go 1.27+, pnpm 12.30.1, and current Docker Engine with Compose v2.
+- Use Node 26+, Go 1.27.5+, pnpm 12.30.1, and current Docker Engine with Compose v2.
 - Install with `pnpm install --frozen-lockfile`; run all local checks with `pnpm check`.
 - TypeScript 7 uses `tsc`. Effect 4 schemas use `Schema.decodeUnknownEffect`.
 - Shared frontend state uses `effect/reactivity` atoms and `@effect/atom-react` hooks under `RegistryProvider`. Define atoms in `apps/web/src/atoms.ts`. HTTP calls go through `request`/`requestJson` in `apps/web/src/api.ts`, which fail only with `ApiError` and are cancelled by fiber interruption (atom rebuild or registry disposal aborts `fetch` via the `Effect.tryPromise` signal); do not thread `AbortController`s by hand. Dependent atoms compose with `get.result(..., { suspendOnWaiting: true })`. Refresh the source atom for retries.
@@ -21,3 +21,5 @@
 - Workspace frontend atoms are `Atom.family` entries keyed by workspace ID, so one workspace's data can never render in another. Mutations take the workspace ID as an argument and refresh only that workspace. `workspace-permissions.ts` mirrors server roles for display only.
 - `AUTH_TEST_DATABASE_URL` enables PostgreSQL integration tests. Use `testdb.Tx` (isolated schema in an outer transaction, rolled back) and `testdb.Pool` only for concurrency tests; GitHub endpoints are mocked. Ordinary `pnpm check` skips these tests without the variable.
 - The API uses an egress Docker network to contact GitHub; the database stays on the internal backend network. Webhook signatures and delivery deduplication protect revocation handlers.
+- CI lives in `.github/workflows/ci.yml`: `pnpm check` with a PostgreSQL service (integration tests enabled), `go mod tidy -diff`, govulncheck, and a Compose stack smoke test. Actions are pinned to commit SHAs; Dependabot updates them weekly with a 7-day cooldown.
+- `pnpm install` points `core.hooksPath` at `.githooks`; the pre-commit hook runs `pnpm format:check`, `pnpm lint`, and `pnpm typecheck`.
