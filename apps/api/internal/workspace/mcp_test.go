@@ -18,7 +18,7 @@ type fakeMCP struct {
 	calls  int
 }
 
-func (f *fakeMCP) Execute(_ context.Context, program []byte) ([]byte, error) {
+func (f *fakeMCP) Execute(_ context.Context, program []byte, _ ...string) ([]byte, error) {
 	f.calls++
 	return []byte("MCP_RESULT:" + base64.StdEncoding.EncodeToString([]byte(f.output)) + ":END"), nil
 }
@@ -96,6 +96,29 @@ func TestManagedMCP(t *testing.T) {
 	if f.calls != 3 {
 		t.Fatal("revoked profile used")
 	}
+	// Replace a legacy profile entirely from workspace settings.
+	t.Setenv("MCP_PROFILES", "")
+	f.output = `["alerts"]`
+	apply(mcpRequest{Action: "discover", mcpSettings: mcpSettings{Connection: &mcpConnection{Transport: "https", Endpoint: "https://mcp.example.org/mcp"}, Token: "protected"}})
+	process()
+	req.Tool = "alerts"
+	if err := h.changeMCP(ctx, tx, m, id, req); !errors.Is(err, errConfig) {
+		t.Fatal("missing approval")
+	}
+	req.Approved = true
+	req.Connection = &mcpConnection{Transport: "https", Endpoint: "https://other.example.org/mcp"}
+	apply(req)
+	apply(mcpRequest{Action: "frequency", Minutes: 60})
+	f.output = `[{"id":"2","title":"Timeout"}]`
+	apply(mcpRequest{Action: "run"})
+	process()
+	if err := tx.QueryRow(ctx, "SELECT occurrences FROM signals WHERE source_id=$1", id).Scan(&n); err != nil || n != 2 || f.calls != 5 {
+		t.Fatal(err, n, f.calls)
+	}
+	if err := tx.QueryRow(ctx, "SELECT interval_minutes FROM mcp_bindings WHERE source_id=$1", id).Scan(&n); err != nil || n != 60 {
+		t.Fatal(err, n)
+	}
+
 }
 
 type mockSpriteHTTP func(*http.Request) (*http.Response, error)

@@ -1,3 +1,4 @@
+import { ConnectionFields, connectionInput } from "./mcp-connection.tsx";
 import { useEffect, useRef, useState } from "react";
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Effect, Schema } from "effect";
@@ -9,6 +10,7 @@ import { mutateJson } from "./workspace-api.ts";
 import { field, muted, formatTime, ProblemNote } from "./ui.tsx";
 
 const View = Schema.Struct({
+  enabled: Schema.Boolean,
   profiles: Schema.Array(Schema.String),
   binding: Schema.Struct({
     profile: Schema.String,
@@ -39,8 +41,16 @@ const updateFor = Atom.family((path: string) =>
   ),
 );
 
-export function ManagedMCP({ path, onIngest }: { path: string; onIngest: () => void }) {
-  const [open, setOpen] = useState(false);
+export function ManagedMCP({
+  path,
+  onIngest,
+  initial = false,
+}: {
+  path: string;
+  onIngest: () => void;
+  initial?: boolean;
+}) {
+  const [open, setOpen] = useState(initial);
   return (
     <div className="my-2">
       <button type="button" className="button" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -91,49 +101,41 @@ function Panel({ path, onIngest }: { path: string; onIngest: () => void }) {
       {problem ? <ProblemNote problem={problem} /> : null}
       {data && binding ? (
         <>
-          {data.profiles.length === 0 ? (
-            <p>Ask the operator to configure SPRITES_TOKEN and MCP_PROFILES.</p>
+          {!data.enabled ? (
+            <p>
+              Sprite execution is disabled on this deployment. The local MCP bridge remains
+              available.
+            </p>
           ) : (
-            <form
-              className="grid gap-2"
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (
-                  binding.profile &&
-                  !window.confirm(
-                    "Replace the current connection, clear the tool selection and pause its schedule?",
+            <details open={!binding.profile}>
+              <summary className="cursor-pointer font-medium">
+                {binding.profile ? "Replace connection" : "Connect MCP server"}
+              </summary>{" "}
+              <form
+                className="grid gap-2"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (
+                    binding.profile &&
+                    !window.confirm(
+                      "Replace the current connection, clear the tool selection and pause its schedule?",
+                    )
                   )
-                )
-                  return;
-                const form = new FormData(event.currentTarget);
-                update({
-                  action: "discover",
-                  profile: form.get("profile"),
-                  token: form.get("token"),
-                });
-                event.currentTarget.reset();
-              }}
-            >
-              <label>
-                Approved server{" "}
-                <select name="profile" className={field} defaultValue={binding.profile}>
-                  {data.profiles.map((name) => (
-                    <option key={name}>{name}</option>
-                  ))}
-                </select>
-              </label>
-              <input
-                name="token"
-                type="password"
-                autoComplete="new-password"
-                placeholder="Optional MCP token · enter again when reconnecting"
-                aria-label="MCP server token"
-                className={field}
-              />
-              <button type="submit" className="button" disabled={busy}>
-                Test connection and discover tools
-              </button>
-            </form>
+                    return;
+                  const form = new FormData(event.currentTarget);
+                  update({
+                    action: "discover",
+                    ...connectionInput(form),
+                  });
+                  event.currentTarget.reset();
+                }}
+              >
+                <ConnectionFields profiles={data.profiles} />
+                <button type="submit" className="button" disabled={busy}>
+                  Test connection and discover tools
+                </button>
+              </form>
+            </details>
           )}
           {binding.profile ? (
             <p>
@@ -165,6 +167,7 @@ function Panel({ path, onIngest }: { path: string; onIngest: () => void }) {
                     setInvalid(false);
                     update({
                       action: "save",
+                      approved: form.has("approved"),
                       tool: form.get("tool"),
                       minutes: Number(form.get("minutes")),
                       items: form.get("items"),
@@ -182,7 +185,10 @@ function Panel({ path, onIngest }: { path: string; onIngest: () => void }) {
                 </p>
                 <label>
                   Tool{" "}
-                  <select name="tool" className={field} defaultValue={binding.tool}>
+                  <select name="tool" required className={field} defaultValue={binding.tool}>
+                    <option disabled value="">
+                      Choose a discovered tool
+                    </option>
                     {binding.tools.map((tool) => (
                       <option key={tool}>{tool}</option>
                     ))}
@@ -222,6 +228,10 @@ function Panel({ path, onIngest }: { path: string; onIngest: () => void }) {
                     ))}
                   </select>
                 </label>
+                <label>
+                  <input type="checkbox" required name="approved" /> I reviewed the selected tool
+                  and approve read-only execution with these arguments.
+                </label>
                 {invalid ? (
                   <p role="alert">Enter JSON objects for both arguments and fields.</p>
                 ) : null}
@@ -240,6 +250,33 @@ function Panel({ path, onIngest }: { path: string; onIngest: () => void }) {
             >
               Run now
             </button>
+          ) : null}
+          {binding.tool ? (
+            <form
+              key={binding.minutes}
+              className="flex flex-wrap gap-2 items-center"
+              onSubmit={(event) => {
+                event.preventDefault();
+                update({
+                  action: "frequency",
+                  minutes: Number(new FormData(event.currentTarget).get("minutes")),
+                });
+              }}
+            >
+              <label>
+                Schedule{" "}
+                <select className={field} name="minutes" defaultValue={binding.minutes}>
+                  {[0, 15, 60, 360, 1440].map((n) => (
+                    <option key={n} value={n}>
+                      {n ? "Every " + n + " minutes" : "Manual only"}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button className="button" type="submit" disabled={busy}>
+                Update schedule
+              </button>
+            </form>
           ) : null}
           {binding.next ? (
             <button

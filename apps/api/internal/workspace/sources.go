@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"unicode"
 
@@ -37,15 +38,24 @@ func (h *Handler) createSource(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		Kind       string `json:"kind"`
-		Project    string `json:"project"`
-		Repository int64  `json:"repository_id"`
-		Secret     string `json:"secret"`
+		Connection *mcpConnection `json:"connection"`
+		Token      string         `json:"token"`
+		Kind       string         `json:"kind"`
+		Project    string         `json:"project"`
+		Repository int64          `json:"repository_id"`
+		Secret     string         `json:"secret"`
 	}
 	if !decodeBody(w, r, &input) {
 		return
 	}
+	if input.Connection != nil && (input.Kind != "mcp" || os.Getenv("SPRITES_TOKEN") == "") {
+		respond.Error(w, 400, "mcp_config")
+		return
+	}
 	input.Project = strings.TrimSpace(input.Project)
+	if input.Kind == "mcp" && input.Secret == "" {
+		input.Secret = hex.EncodeToString(randBytes()) + hex.EncodeToString(randBytes())
+	}
 	if _, ok := signals.Lookup(input.Kind); !ok || input.Repository <= 0 ||
 		len(input.Project) == 0 || len(input.Project) > 120 || strings.IndexFunc(input.Project, unicode.IsControl) >= 0 ||
 		len(input.Secret) < 24 || len(input.Secret) > 512 || strings.IndexFunc(input.Secret, unicode.IsSpace) >= 0 {
@@ -81,9 +91,20 @@ func (h *Handler) createSource(w http.ResponseWriter, r *http.Request) {
 		if tag.RowsAffected() == 0 {
 			return pgx.ErrNoRows
 		}
+		if input.Connection != nil {
+			discovery := mcpRequest{Action: "discover", mcpSettings: mcpSettings{Connection: input.Connection, Token: input.Token}}
+			if err := h.changeMCP(ctx, tx, m, id, discovery); err != nil {
+				return err
+			}
+			if err := auditEvent(ctx, tx, m.WorkspaceID, m.UserID, "mcp_discover", map[string]any{"source_id": id}); err != nil {
+				return err
+			}
+		}
 		return auditEvent(ctx, tx, m.WorkspaceID, m.UserID, "source_added", map[string]any{"source_id": id, "kind": input.Kind})
 	})
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, errConfig) {
+		respond.Error(w, 400, "mcp_config")
+	} else if errors.Is(err, pgx.ErrNoRows) {
 		respond.Error(w, 409, "source_exists")
 	} else if err != nil {
 		h.writeError(w, err)

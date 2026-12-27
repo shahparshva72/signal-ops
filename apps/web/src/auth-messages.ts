@@ -11,7 +11,7 @@ const problems: Record<string, Problem> = {
   },
   mcp_config: {
     message:
-      "Check the server profile, selected tool and field mapping. Reconnect if the operator changed the profile.",
+      "Check the HTTPS address or pinned package, approved tool and field mapping. Managed connections require Sprites on the server.",
     reauthorize: false,
   },
   sentry_unavailable: {

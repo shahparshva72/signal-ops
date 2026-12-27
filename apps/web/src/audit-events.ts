@@ -31,6 +31,7 @@ export const describeAuditEvent = (event: AuditEvent) => {
       return `${actor} queued an MCP run`;
     case "mcp_pause":
       return `${actor} paused scheduled MCP runs`;
+    case "mcp_frequency":
     case "mcp_save":
       return `${actor} updated MCP monitoring`;
     case "mcp_completed":

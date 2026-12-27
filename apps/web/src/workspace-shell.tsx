@@ -20,9 +20,17 @@ import {
 import type { WorkspaceList } from "./workspace-api.ts";
 import { ProblemNote, field, muted, resultValue } from "./ui.tsx";
 
-type Section = "overview" | "signals" | "repositories" | "members" | "settings" | "account";
+type Section =
+  | "integrations"
+  | "overview"
+  | "signals"
+  | "repositories"
+  | "members"
+  | "settings"
+  | "account";
 const sections: ReadonlyArray<[Section, string]> = [
   ["overview", "Overview"],
+  ["integrations", "Integrations"],
   ["signals", "Signals"],
   ["repositories", "Repositories"],
   ["members", "Members"],
@@ -113,6 +121,14 @@ export function WorkspaceShell({ user }: { user: Session["user"] }) {
         </nav>
         <div key={active} className="min-w-0">
           {section === "overview" ? <WorkspaceOverview workspaceID={active} /> : null}
+          {section === "integrations" ? (
+            <WorkspaceSignals
+              key={"integrations-" + active}
+              workspaceID={active}
+              userID={user.id}
+              integrations
+            />
+          ) : null}
           {section === "signals" ? (
             <WorkspaceSignals key={active} workspaceID={active} userID={user.id} />
           ) : null}

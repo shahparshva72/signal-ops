@@ -17,8 +17,9 @@ import (
 	"github.com/shahparshva72/signal-ops/apps/api/internal/respond"
 )
 
-// Only deployment configuration controls destinations and executable arguments.
+// Old deployments can still resolve named profiles until reconnected in the UI.
 type mcpProfile struct {
+	Domains []string `json:"domains,omitempty"`
 	URL     string   `json:"url,omitempty"`
 	Command string   `json:"command,omitempty"`
 	Args    []string `json:"args,omitempty"`
@@ -52,17 +53,19 @@ func (p mcpProfile) hash() []byte {
 }
 
 type mcpSettings struct {
-	Token     string            `json:"token"`
-	Arguments map[string]any    `json:"arguments"`
-	Items     string            `json:"items"`
-	Fields    map[string]string `json:"fields"`
+	Connection *mcpConnection    `json:"connection,omitempty"`
+	Token      string            `json:"token"`
+	Arguments  map[string]any    `json:"arguments"`
+	Items      string            `json:"items"`
+	Fields     map[string]string `json:"fields"`
 }
 
 type mcpRequest struct {
-	Action  string `json:"action"`
-	Profile string `json:"profile"`
-	Tool    string `json:"tool"`
-	Minutes int    `json:"minutes"`
+	Approved bool   `json:"approved"`
+	Action   string `json:"action"`
+	Profile  string `json:"profile"`
+	Tool     string `json:"tool"`
+	Minutes  int    `json:"minutes"`
 	mcpSettings
 }
 
@@ -103,7 +106,7 @@ func (h *Handler) managedMCP(w http.ResponseWriter, r *http.Request) {
 			names = append(names, name)
 		}
 		slices.Sort(names)
-		respond.JSON(w, 200, map[string]any{"profiles": names, "binding": view})
+		respond.JSON(w, 200, map[string]any{"enabled": os.Getenv("SPRITES_TOKEN") != "", "profiles": names, "binding": view})
 		return
 	}
 	var input mcpRequest
@@ -169,11 +172,17 @@ func (h *Handler) changeMCP(ctx context.Context, tx pgx.Tx, m membership, id str
 	}
 	aad := sourceContext(ws, id, "managed-mcp")
 	if input.Action == "discover" {
-		p, ok := profiles()[input.Profile]
+		p, ok := input.resolve(input.Profile)
+		if input.Connection != nil {
+			if os.Getenv("SPRITES_TOKEN") == "" || input.Profile != "" {
+				return errConfig
+			}
+			input.Profile = "workspace:" + input.Connection.Transport
+		}
 		if !ok || len(input.Token) > 4096 || strings.ContainsAny(input.Token, "\r\n") {
 			return errConfig
 		}
-		raw, _ := json.Marshal(mcpSettings{Token: input.Token})
+		raw, _ := json.Marshal(mcpSettings{Token: input.Token, Connection: input.Connection})
 		_, err = tx.Exec(ctx, `INSERT INTO mcp_bindings(workspace_id,source_id,manager_id,profile,profile_hash,settings)
  VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(source_id) DO UPDATE SET manager_id=$3,profile=$4,profile_hash=$5,settings=$6,
  tools='[]',tool='',interval_minutes=0,next_run=NULL`, ws, id, m.UserID, input.Profile, p.hash(), cipher.Seal(nil, nil, raw, aad))
@@ -181,14 +190,26 @@ func (h *Handler) changeMCP(ctx context.Context, tx pgx.Tx, m membership, id str
 			return err
 		}
 	} else {
-		p, ok := profiles()[name]
+		raw, err := cipher.Open(nil, nil, encrypted, aad)
+		var old mcpSettings
+		if err != nil || json.Unmarshal(raw, &old) != nil {
+			return errConfig
+		}
+		p, ok := old.resolve(name)
 		if !ok || !bytes.Equal(p.hash(), fingerprint) {
 			return errConfig
 		}
 		switch input.Action {
+		case "frequency":
+			if tool == "" || !slices.Contains([]int{0, 15, 60, 360, 1440}, input.Minutes) {
+				return errConfig
+			}
+			_, err = tx.Exec(ctx, `UPDATE mcp_bindings SET manager_id=$3,interval_minutes=$4,
+            next_run=CASE WHEN $4::int>0 THEN now()+$4::int*interval '1 minute' END WHERE workspace_id=$1 AND source_id=$2`, ws, id, m.UserID, input.Minutes)
+			return err
 		case "save":
 			var catalog []string
-			if json.Unmarshal(tools, &catalog) != nil || !slices.Contains(catalog, input.Tool) || !slices.Contains(p.Tools, input.Tool) || !slices.Contains([]int{0, 15, 60, 360, 1440}, input.Minutes) {
+			if json.Unmarshal(tools, &catalog) != nil || !slices.Contains(catalog, input.Tool) || (old.Connection == nil && !slices.Contains(p.Tools, input.Tool)) || (old.Connection != nil && !input.Approved) || !slices.Contains([]int{0, 15, 60, 360, 1440}, input.Minutes) {
 				return errConfig
 			}
 			if input.Fields["id"] == "" || input.Fields["title"] == "" || input.Arguments == nil {
@@ -199,18 +220,14 @@ func (h *Handler) changeMCP(ctx context.Context, tx pgx.Tx, m membership, id str
 					return errConfig
 				}
 			}
-			raw, err := cipher.Open(nil, nil, encrypted, aad)
-			var old mcpSettings
-			if err != nil || json.Unmarshal(raw, &old) != nil {
-				return errConfig
-			}
+			input.Connection = old.Connection
 			input.Token = old.Token
 			raw, _ = json.Marshal(input.mcpSettings)
 			_, err = tx.Exec(ctx, `UPDATE mcp_bindings SET manager_id=$3,settings=$4,tool=$5,interval_minutes=$6,
  next_run=CASE WHEN $6::int>0 THEN now()+$6::int*interval '1 minute' END WHERE workspace_id=$1 AND source_id=$2`, ws, id, m.UserID, cipher.Seal(nil, nil, raw, aad), input.Tool, input.Minutes)
 			return err
 		case "run":
-			if tool == "" || !slices.Contains(p.Tools, tool) {
+			if tool == "" || (old.Connection == nil && !slices.Contains(p.Tools, tool)) {
 				return errConfig
 			}
 		default:

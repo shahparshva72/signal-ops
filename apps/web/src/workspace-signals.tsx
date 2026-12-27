@@ -1,3 +1,4 @@
+import { ConnectionFields, connectionInput } from "./mcp-connection.tsx";
 import { ManagedMCP } from "./managed-mcp.tsx";
 import { useState } from "react";
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
@@ -131,11 +132,19 @@ const providers = [
   ["grafana", "Grafana alerts"],
   ["posthog", "PostHog events"],
   ["otlp", "OpenTelemetry logs (JSON)"],
-  ["mcp", "MCP tool bridge"],
+  ["mcp", "Custom MCP server"],
   ["generic", "Custom webhook"],
 ] as const;
 
-export function WorkspaceSignals({ workspaceID, userID }: { workspaceID: string; userID: string }) {
+export function WorkspaceSignals({
+  workspaceID,
+  userID,
+  integrations = false,
+}: {
+  workspaceID: string;
+  userID: string;
+  integrations?: boolean;
+}) {
   const path = `/api/workspaces/${encodeURIComponent(workspaceID)}`;
   const feed = useAtomValue(feedFor(path));
   const refresh = useAtomRefresh(feedFor(path));
@@ -148,6 +157,7 @@ export function WorkspaceSignals({ workspaceID, userID }: { workspaceID: string;
   const [filter, setFilter] = useState("");
   const [selected, setSelected] = useState("");
   const problem = resultProblem(feed) ?? resultProblem(result);
+  const [local, setLocal] = useState(false);
   const manager = detail._tag === "Success" && can(detail.value.role, "manageRepositories");
   const data = feed._tag === "Success" ? feed.value : null;
   const active =
@@ -161,128 +171,178 @@ export function WorkspaceSignals({ workspaceID, userID }: { workspaceID: string;
     <section className="space-y-5" aria-labelledby="signal-heading">
       <div className="flex items-center justify-between">
         <h2 id="signal-heading" className="text-xl font-semibold">
-          Signals
+          {integrations ? "Integrations" : "Signals"}
         </h2>
+        {!integrations ? (
+          <a href="#integrations" className="button">
+            Manage integrations
+          </a>
+        ) : null}
         <button type="button" className="button" disabled={feed.waiting} onClick={() => refresh()}>
           Refresh
         </button>
       </div>
       {problem ? <ProblemNote problem={problem} /> : null}
       {feed.waiting ? <p role="status">Loading signals…</p> : null}
-      {manager && data ? (
-        <details className="rounded border border-emerald-950/20 p-4">
-          <summary className="cursor-pointer font-medium">
-            Manage sources ({data.sources.length})
-          </summary>
-          {data.sources.map((source) => (
-            <div key={source.id} className="my-4 space-y-1">
-              <p>
-                {source.kind} · {source.project} → {source.full_name} ({source.status})
-              </p>
-              <code className="block break-all text-sm">
-                {window.location.origin}/api/ingest/{source.id}
-              </code>
-              {source.kind === "mcp" ? (
-                <ManagedMCP path={path + "/sources/" + source.id + "/mcp"} onIngest={refresh} />
-              ) : null}
-              <button
-                type="button"
-                className="button"
-                disabled={result.waiting}
-                onClick={() => {
-                  if (
-                    window.confirm(
-                      "Remove this source and permanently delete its signals and investigation links?",
-                    )
-                  ) {
-                    setFilter("");
-                    send({ method: "DELETE", suffix: "/sources/" + source.id });
-                  }
+      {integrations && data && !manager ? (
+        <p>Only workspace owners and admins can configure integrations.</p>
+      ) : null}
+      {integrations && manager && data ? (
+        <div className="space-y-4">
+          <h3 className="font-semibold">Native integrations</h3>
+          <p>
+            GitHub ·{" "}
+            <a className="underline" href="#repositories">
+              Manage repositories
+            </a>
+          </p>
+          <section className="rounded border border-emerald-950/20 p-4">
+            {["native", "custom"].map((group) => (
+              <div key={group}>
+                {group === "custom" ? (
+                  <h3 className="mt-5 font-semibold">Custom MCP servers</h3>
+                ) : null}
+                {data.sources
+                  .filter((source) => (source.kind === "mcp") === (group === "custom"))
+                  .map((source) => (
+                    <div key={source.id} className="my-4 space-y-1">
+                      <p>
+                        {source.kind} · {source.project} → {source.full_name} ({source.status})
+                      </p>
+                      <code className="block break-all text-sm">
+                        {window.location.origin}/api/ingest/{source.id}
+                      </code>
+                      {source.kind === "mcp" ? (
+                        <ManagedMCP
+                          initial={
+                            result._tag === "Success" && result.value.id === source.id && !local
+                          }
+                          path={path + "/sources/" + source.id + "/mcp"}
+                          onIngest={refresh}
+                        />
+                      ) : null}
+                      <button
+                        type="button"
+                        className="button"
+                        disabled={result.waiting}
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              "Remove this source and permanently delete its signals and investigation links?",
+                            )
+                          ) {
+                            setFilter("");
+                            send({ method: "DELETE", suffix: "/sources/" + source.id });
+                          }
+                        }}
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ))}
+              </div>
+            ))}
+            <h3 className="mt-5 font-semibold">Add integration</h3>
+            <div className="flex flex-wrap gap-2 mt-2">
+              {providers.map(([value, label]) => (
+                <button
+                  type="button"
+                  className="button"
+                  key={value}
+                  aria-pressed={kind === value}
+                  onClick={() => setKind(value)}
+                >
+                  {kind === value ? "✓ " : ""}
+                  {label}
+                </button>
+              ))}
+            </div>
+            {kind === "sentry" && active.length > 0 ? <SentryProjects path={path} /> : null}
+            {active.length ? (
+              <form
+                key={kind}
+                className="mt-4 grid gap-3"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const form = new FormData(event.currentTarget);
+                  send({
+                    method: "POST",
+                    suffix: "/sources",
+                    body: {
+                      kind,
+                      project: form.get("project"),
+                      repository_id: Number(form.get("repository")),
+                      secret: form.get("secret") ?? "",
+                      ...(kind === "mcp" && !local ? connectionInput(form) : {}),
+                    },
+                  });
+                  event.currentTarget.reset();
                 }}
               >
-                Remove
-              </button>
-            </div>
-          ))}
-          {kind === "sentry" && active.length > 0 ? <SentryProjects path={path} /> : null}
-          {active.length ? (
-            <form
-              className="mt-4 grid gap-3"
-              onSubmit={(event) => {
-                event.preventDefault();
-                const form = new FormData(event.currentTarget);
-                send({
-                  method: "POST",
-                  suffix: "/sources",
-                  body: {
-                    kind,
-                    project: form.get("project"),
-                    repository_id: Number(form.get("repository")),
-                    secret: form.get("secret"),
-                  },
-                });
-                event.currentTarget.reset();
-              }}
-            >
-              <select
-                className={field}
-                aria-label="Provider"
-                value={kind}
-                onChange={(event) => setKind(event.target.value)}
-              >
-                {providers.map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-              <input
-                required
-                className={field}
-                name="project"
-                list={kind === "sentry" ? "sentry-projects" : undefined}
-                aria-label="Project"
-                placeholder={
-                  kind === "sentry" ? "Sentry project ID or slug" : "Unique project or stream name"
-                }
-                maxLength={120}
-              />
-              <select required className={field} name="repository" aria-label="Mapped repository">
-                {active.map((repo) => (
-                  <option key={repo.id} value={repo.id}>
-                    {repo.full_name}
-                  </option>
-                ))}
-              </select>
-              <input
-                required
-                type="password"
-                autoComplete="new-password"
-                minLength={24}
-                maxLength={512}
-                name="secret"
-                className={field}
-                aria-label="Source secret"
-                placeholder={
-                  kind === "sentry"
-                    ? "Internal integration client secret"
-                    : "Unique random bearer token"
-                }
-              />
-              <p className={muted}>
-                Signal titles are visible to workspace members. Redact sensitive data before
-                sending.
-              </p>
-              <button type="submit" disabled={result.waiting} className="button">
-                Connect source
-              </button>
-            </form>
-          ) : (
-            <p className="mt-4">Connect an active repository first.</p>
-          )}
-        </details>
+                <input
+                  required
+                  className={field}
+                  name="project"
+                  list={kind === "sentry" ? "sentry-projects" : undefined}
+                  aria-label="Project"
+                  placeholder={
+                    kind === "sentry"
+                      ? "Sentry project ID or slug"
+                      : "Unique project or stream name"
+                  }
+                  maxLength={120}
+                />
+                <select required className={field} name="repository" aria-label="Mapped repository">
+                  {active.map((repo) => (
+                    <option key={repo.id} value={repo.id}>
+                      {repo.full_name}
+                    </option>
+                  ))}
+                </select>
+                {kind === "mcp" ? (
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={local}
+                      onChange={(e) => setLocal(e.target.checked)}
+                    />{" "}
+                    Use my own local bridge instead of Sprites
+                  </label>
+                ) : null}
+                {kind === "mcp" && !local ? (
+                  <ConnectionFields />
+                ) : (
+                  <input
+                    required
+                    type="password"
+                    autoComplete="new-password"
+                    minLength={24}
+                    maxLength={512}
+                    name="secret"
+                    className={field}
+                    aria-label="Source secret"
+                    placeholder={
+                      kind === "sentry"
+                        ? "Internal integration client secret"
+                        : "Unique random bearer token"
+                    }
+                  />
+                )}
+                <p className={muted}>
+                  Signal titles are visible to workspace members. Redact sensitive data before
+                  sending.
+                </p>
+                <button type="submit" disabled={result.waiting} className="button">
+                  {kind === "mcp" && !local ? "Connect and discover tools" : "Connect source"}
+                </button>
+              </form>
+            ) : (
+              <p className="mt-4">Connect an active repository first.</p>
+            )}
+          </section>
+        </div>
       ) : null}
-      {data ? (
+      {!integrations && data ? (
         <>
           <select
             aria-label="Filter signals by source"

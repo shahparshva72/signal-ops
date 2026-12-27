@@ -23,3 +23,4 @@
 - The API uses an egress Docker network to contact GitHub; the database stays on the internal backend network. Webhook signatures and delivery deduplication protect revocation handlers.
 - CI lives in `.github/workflows/ci.yml`: `pnpm check` with a PostgreSQL service (integration tests enabled), `go mod tidy -diff`, govulncheck, and a Compose stack smoke test. Actions are pinned to commit SHAs; Dependabot updates them weekly with a 7-day cooldown.
 - `pnpm install` points `core.hooksPath` at `.githooks`; the pre-commit hook runs `pnpm format:check`, `pnpm lint`, and `pnpm typecheck`.
+- Keep user-managed connector configuration in the workspace UI and encrypted storage. Reserve environment variables for deployment credentials and infrastructure. Preserve legacy profile compatibility.

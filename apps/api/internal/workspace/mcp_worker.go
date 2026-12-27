@@ -8,6 +8,7 @@ import (
 	"errors"
 	"log/slog"
 	"os"
+	"regexp"
 	"slices"
 	"time"
 
@@ -15,6 +16,8 @@ import (
 	"github.com/shahparshva72/signal-ops/apps/api/internal/signals"
 	"github.com/shahparshva72/signal-ops/tools"
 )
+
+var validTool = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,128}$`)
 
 type mcpRun struct{ id, ws, source, actor, action string }
 
@@ -104,11 +107,6 @@ func (h *Handler) executeMCP(ctx context.Context, j mcpRun) string {
 	}); err != nil {
 		return "access_revoked"
 	}
-	p, ok := profiles()[name]
-	discover := j.action == "discover"
-	if !ok || !bytes.Equal(hash, p.hash()) || (!discover && !slices.Contains(p.Tools, tool)) {
-		return "profile_changed"
-	}
 	cipher, err := h.sourceCipher()
 	if err != nil {
 		return "credentials"
@@ -118,8 +116,13 @@ func (h *Handler) executeMCP(ctx context.Context, j mcpRun) string {
 	if err != nil || json.Unmarshal(raw, &settings) != nil {
 		return "credentials"
 	}
+	p, ok := settings.resolve(name)
+	discover := j.action == "discover"
+	if !ok || !bytes.Equal(hash, p.hash()) || (!discover && (tool == "" || (settings.Connection == nil && !slices.Contains(p.Tools, tool)))) {
+		return "profile_changed"
+	}
 	program := mcpProgram(p, settings, tool, discover)
-	out, err := h.execution.Execute(ctx, program)
+	out, err := h.execution.Execute(ctx, program, p.Domains...)
 	if err != nil {
 		return "sprite_failed"
 	}
@@ -140,7 +143,7 @@ func (h *Handler) executeMCP(ctx context.Context, j mcpRun) string {
 			return "invalid_result"
 		}
 		for _, n := range names {
-			if slices.Contains(p.Tools, n) && !slices.Contains(catalog, n) {
+			if len(catalog) < 200 && validTool.MatchString(n) && (settings.Connection != nil || slices.Contains(p.Tools, n)) && !slices.Contains(catalog, n) {
 				catalog = append(catalog, n)
 			}
 		}

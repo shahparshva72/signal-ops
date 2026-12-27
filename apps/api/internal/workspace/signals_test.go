@@ -42,6 +42,20 @@ func TestSignalsLifecycle(t *testing.T) {
 	}
 	t.Setenv("SPRITES_TOKEN", "fake")
 	t.Setenv("MCP_PROFILES", `{"demo":{"url":"https://example.org/mcp","tools":["alerts"]}}`)
+	custom := `{"kind":"mcp","project":"second","repository_id":99,"connection":{"transport":"https","endpoint":"https://mcp.example.org/service"},"token":"keep-private"}`
+	if r := owner.request("POST", root+"/sources", strings.Replace(custom, "mcp.example.org", "127.0.0.1", 1)); r.Code != 400 {
+		t.Fatal("invalid server accepted", r.Code)
+	}
+	t.Setenv("MCP_PROFILES", "")
+	customResponse := owner.request("POST", root+"/sources", custom)
+	var fresh struct{ ID string }
+	if customResponse.Code != 201 || json.Unmarshal(customResponse.Body.Bytes(), &fresh) != nil {
+		t.Fatal(customResponse.Code, customResponse.Body.String())
+	}
+	if r := owner.request("GET", root+"/sources/"+fresh.ID+"/mcp", ""); r.Code != 200 || !strings.Contains(r.Body.String(), "queued") || strings.Contains(r.Body.String(), "keep-private") {
+		t.Fatal(r.Code)
+	}
+	t.Setenv("MCP_PROFILES", `{"demo":{"url":"https://example.org/mcp","tools":["alerts"]}}`)
 	managed := root + "/sources/" + created.ID + "/mcp"
 	discover := `{"action":"discover","profile":"demo","token":"do-not-return"}`
 	if r := member.request("GET", managed, ""); r.Code != 403 {
