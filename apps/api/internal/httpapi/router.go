@@ -27,6 +27,7 @@ func Router(check CheckDatabase, authentication *auth.Handler, workspaces *works
 		})
 	})
 	r.Use(middleware.Timeout(30 * time.Second))
+	r.Post("/api/ingest/{sourceID}", authentication.RateLimit(http.HandlerFunc(workspaces.Ingest)).ServeHTTP)
 	r.Put("/api/auth/active-workspace", authentication.RateLimit(authentication.Authenticated(http.HandlerFunc(workspaces.SetActive))).ServeHTTP)
 	r.Mount("/api/auth", authentication.Routes())
 	r.Mount("/api/workspaces", authentication.RateLimit(authentication.Authenticated(workspaces.Routes())))

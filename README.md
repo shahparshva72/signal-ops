@@ -88,8 +88,8 @@ variables; they do not load `.env` automatically. Compose reads `.env` itself.
 
 ## Migrations
 
-Create sequential pairs such as `000005_add_projects.up.sql` and
-`000005_add_projects.down.sql` in `apps/api/migrations`. SQL is embedded at build
+Create sequential pairs such as `000006_add_projects.up.sql` and
+`000006_add_projects.down.sql` in `apps/api/migrations`. SQL is embedded at build
 time, so rebuild containers after adding a migration.
 
 ```sh
@@ -404,7 +404,7 @@ model: any alias or full model name the Claude Code CLI accepts for that
 subscription (`haiku`, `sonnet`, `opus`, ...); it defaults to `haiku`. Restrict login with `AUTH_ALLOWED_GITHUB_IDS`.
 This integration uses the operator's credentials for all workspace managers.
 Leave it disabled on public deployments. It requires Python 3.9+ and Claude Code
-on the Sprite PATH. Rebuild the API and apply migration 4 before starting it.
+on the Sprite PATH. Rebuild the API and apply all migrations before starting it.
 
 Open a connected repository's **Repository intelligence** panel. An owner or
 admin can select **Analyze repository**. POST to
@@ -425,3 +425,97 @@ One worker runs per API process. Interrupted runs fail after 12 minutes with
 a worker online. Retry manually. Check the Sprites dashboard for orphaned
 `signalops-` instances after a crash or cleanup warning. Rolling migration 4
 back drops all analysis jobs and summaries.
+
+## Signals and connectors
+
+Apply migration 5 and restart the API. Connect a GitHub repository. In **Signals →
+Manage sources**, choose a provider, select the project and repository, and enter a
+unique secret. Owners and admins manage connections. All workspace members can read
+the latest 100 grouped signals across active repositories. Titles may contain private
+data. Redact upstream and send only what the whole workspace can see.
+
+Copy the displayed endpoint (`POST /api/ingest/{sourceID}`). Use the externally
+reachable HTTPS origin for hosted providers. Keep credentials out of URLs. Use
+a separate source and secret per stream. Deleting the source or disconnecting its
+repository deletes its receipts, signals and investigation links. Recreate a
+source to change its mapping or credentials.
+
+### Native inputs
+
+- **Sentry** — create an internal integration subscribed to issue webhooks. Enter
+  its client secret for HMAC verification. Choose the project by ID or slug.
+  Optional Cloud discovery uses a separate, one-time bearer token with project
+  list access and shows the first page. Manual IDs also work for self-hosted
+  Sentry. Set the integration URL to the generated endpoint. Use a dedicated
+  integration per mapping. Only matching `data.issue.project` deliveries are accepted.
+- **Grafana** — use an Alerting webhook contact point with bearer authorization.
+  Each alert needs a fingerprint, start time and summary or alert name.
+- **PostHog** — use a webhook destination sending an event object with
+  `uuid`, `event` and optional `properties.$exception_type`, directly or nested
+  under `event`. Set the Authorization header.
+- **OpenTelemetry** — use a logs-specific OTLP/HTTP endpoint, uncompressed JSON
+  with string bodies. Configure the full URL, including the source ID. Traces,
+  metrics and protobuf are outside this adapter.
+
+Except for Sentry, set `Authorization: Bearer <source secret>`. Generate 32 random
+bytes locally (for example, `openssl rand -hex 32`). Store the value in a secret
+manager. Source credentials are encrypted with the API encryption key. Each
+request accepts up to 1 MiB and 100 events.
+
+### Custom webhooks and MCP
+
+For a custom webhook, test with the full source endpoint in `SIGNALOPS_URL`
+and your bearer secret in `SIGNALOPS_TOKEN`:
+
+```sh
+curl --fail-with-body "$SIGNALOPS_URL" \
+  -H "Authorization: Bearer $SIGNALOPS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"id":"delivery-1","title":"Parcel lookup timeout","severity":"error","fingerprint":"parcel-lookup"}'
+```
+
+Refresh Signals. Repeating a delivery ID is a no-op. A different ID with the same
+fingerprint increments the count. Omit the fingerprint to group by normalized
+title. Sentry counts distinct signed payloads, Grafana counts distinct alert
+transitions, and OTLP counts distinct JSON records. Counts reflect deliveries,
+not the incident totals reported by providers. Times refer to receipt. Receipts
+and groups persist until disconnection. Plan for database growth.
+
+For MCP choose **MCP tool bridge** and set the same two environment variables
+locally. Run `uv run tools/mcp_bridge.py config.json` on a trusted machine.
+The optional Python client calls one explicitly selected tool on a local stdio
+or remote Streamable HTTP server. Example for a tool returning a list in
+`result.items`:
+
+```json
+{
+  "url": "https://mcp.example.org/mcp",
+  "tool": "list_errors",
+  "arguments": { "limit": 50 },
+  "items": "result.items",
+  "fields": { "id": "id", "title": "message", "severity": "level", "fingerprint": "group.id" }
+}
+```
+
+Set `MCP_TOKEN` for a remote bearer-authenticated server. For stdio, replace
+`url` with `"command": "your-server", "args": [], "pass_env": ["PROVIDER_TOKEN"]`.
+Only use locally reviewed configurations and read-only tools. The bridge runs
+commands with your local privileges. Never accept command configuration from
+webhooks or workspace users. Map structured content or one JSON text block.
+Paths use dot-separated keys or list indexes. Provide stable delivery IDs.
+Run once per scheduled interval with your own scheduler. The bridge does not
+auto-discover tools, perform OAuth, follow pagination or run a background daemon.
+Test with `uv run --with mcp==1.30.0 tools/test_mcp_bridge.py`.
+
+### Manual investigation
+
+Run repository analysis first. **Investigate with saved analysis** verifies
+current GitHub access and records the user, timestamp and latest successful
+analysis ID. The UI highlights matching words and warns if HEAD moved. Only the
+requesting manager receives repository context. This action uses no model
+credits, makes no diagnosis and creates no external tickets.
+
+To add another native provider, register verification and decoding functions in
+`apps/api/internal/signals`, add a provider option to the Signals form and test
+the payload contract. The API owns tenant routing, validation, atomic receipt
+deduplication and grouping for every provider.

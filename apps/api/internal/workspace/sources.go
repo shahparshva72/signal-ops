@@ -1,0 +1,195 @@
+package workspace
+
+import (
+	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"unicode"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
+	"github.com/shahparshva72/signal-ops/apps/api/internal/respond"
+	"github.com/shahparshva72/signal-ops/apps/api/internal/signals"
+)
+
+func (h *Handler) sourceCipher() (cipher.AEAD, error) {
+	block, err := aes.NewCipher(h.auth.Config.Key)
+	if err != nil {
+		return nil, err
+	}
+	return cipher.NewGCMWithRandomNonce(block)
+}
+
+func sourceContext(workspace, source, kind string) []byte {
+	return []byte("signalops:source:" + workspace + ":" + source + ":" + kind)
+}
+
+func (h *Handler) createSource(w http.ResponseWriter, r *http.Request) {
+	m := currentMembership(r)
+	if err := require(m, permManageRepositories); err != nil {
+		h.writeError(w, err)
+		return
+	}
+	var input struct {
+		Kind       string `json:"kind"`
+		Project    string `json:"project"`
+		Repository int64  `json:"repository_id"`
+		Secret     string `json:"secret"`
+	}
+	if !decodeBody(w, r, &input) {
+		return
+	}
+	input.Project = strings.TrimSpace(input.Project)
+	if _, ok := signals.Lookup(input.Kind); !ok || input.Repository <= 0 ||
+		len(input.Project) == 0 || len(input.Project) > 120 || strings.IndexFunc(input.Project, unicode.IsControl) >= 0 ||
+		len(input.Secret) < 24 || len(input.Secret) > 512 || strings.IndexFunc(input.Secret, unicode.IsSpace) >= 0 {
+		respond.Error(w, 400, "invalid_source")
+		return
+	}
+	ctx := r.Context()
+	var id string
+	err := pgx.BeginFunc(ctx, h.service.store.db, func(tx pgx.Tx) error {
+		if _, err := lockAndAuthorize(ctx, tx, m.WorkspaceID, m.UserID, permManageRepositories); err != nil {
+			return err
+		}
+		err := tx.QueryRow(ctx, `SELECT gen_random_uuid()::text FROM workspace_repositories
+			WHERE workspace_id=$1 AND github_repository_id=$2 AND status='active' FOR UPDATE`,
+			m.WorkspaceID, input.Repository).Scan(&id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrRepositoryNotFound
+		}
+		if err != nil {
+			return err
+		}
+		aead, err := h.sourceCipher()
+		if err != nil {
+			return err
+		}
+		secret := aead.Seal(nil, nil, []byte(input.Secret), sourceContext(m.WorkspaceID, id, input.Kind))
+		tag, err := tx.Exec(ctx, `INSERT INTO signal_sources(id,workspace_id,repository_id,kind,project,secret)
+			VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING`,
+			id, m.WorkspaceID, input.Repository, input.Kind, input.Project, secret)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return pgx.ErrNoRows
+		}
+		return auditEvent(ctx, tx, m.WorkspaceID, m.UserID, "source_added", map[string]any{"source_id": id, "kind": input.Kind})
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		respond.Error(w, 409, "source_exists")
+	} else if err != nil {
+		h.writeError(w, err)
+	} else {
+		respond.JSON(w, 201, map[string]string{"id": id})
+	}
+}
+
+func (h *Handler) deleteSource(w http.ResponseWriter, r *http.Request) {
+	m := currentMembership(r)
+	id := chi.URLParam(r, "sourceID")
+	if !uuidPattern.MatchString(id) {
+		respond.Error(w, 404, "source_missing")
+		return
+	}
+	ctx := r.Context()
+	err := pgx.BeginFunc(ctx, h.service.store.db, func(tx pgx.Tx) error {
+		if _, err := lockAndAuthorize(ctx, tx, m.WorkspaceID, m.UserID, permManageRepositories); err != nil {
+			return err
+		}
+		var kind string
+		if err := tx.QueryRow(ctx, "DELETE FROM signal_sources WHERE workspace_id=$1 AND id=$2 RETURNING kind", m.WorkspaceID, id).Scan(&kind); err != nil {
+			return err
+		}
+		return auditEvent(ctx, tx, m.WorkspaceID, m.UserID, "source_removed", map[string]any{"source_id": id, "kind": kind})
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		respond.Error(w, 404, "source_missing")
+	} else if err != nil {
+		h.writeError(w, err)
+	} else {
+		respond.JSON(w, 200, map[string]string{"id": id})
+	}
+}
+
+var errDeliveryAuth = errors.New("unauthorized delivery")
+var errDeliveryData = errors.New("invalid delivery")
+
+// Ingest authenticates the provider instead of a browser session. Only the
+// source ID is supplied by the caller. Its mapping determines the tenant.
+func (h *Handler) Ingest(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "sourceID")
+	if !uuidPattern.MatchString(id) {
+		respond.Error(w, 401, "invalid_delivery")
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	if err != nil {
+		respond.Error(w, 413, "invalid_delivery")
+		return
+	}
+	ctx := r.Context()
+	err = pgx.BeginFunc(ctx, h.service.store.db, func(tx pgx.Tx) error {
+		var workspace, kind, project string
+		var ciphertext []byte
+		err := tx.QueryRow(ctx, `SELECT s.workspace_id::text,s.kind,s.project,s.secret
+			FROM signal_sources s JOIN workspace_repositories r
+			ON r.workspace_id=s.workspace_id AND r.github_repository_id=s.repository_id
+			WHERE s.id=$1 AND r.status='active' FOR SHARE OF s,r`, id).Scan(&workspace, &kind, &project, &ciphertext)
+		if err != nil {
+			return err
+		}
+		aead, err := h.sourceCipher()
+		if err != nil {
+			return err
+		}
+		secret, err := aead.Open(nil, nil, ciphertext, sourceContext(workspace, id, kind))
+		adapter, ok := signals.Lookup(kind)
+		if err != nil || !ok || !adapter.Verify(r.Header, body, secret) {
+			return errDeliveryAuth
+		}
+		events, err := adapter.Prepare(project, body)
+		if err != nil {
+			return errDeliveryData
+		}
+		for _, event := range events {
+			if err := recordSignal(ctx, tx, workspace, id, event); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	switch {
+	case errors.Is(err, pgx.ErrNoRows), errors.Is(err, errDeliveryAuth):
+		respond.Error(w, 401, "invalid_delivery")
+	case errors.Is(err, errDeliveryData):
+		respond.Error(w, 400, "invalid_delivery")
+	case err != nil:
+		respond.Error(w, 503, "ingestion_unavailable")
+	default:
+		respond.JSON(w, 200, struct{}{})
+	}
+}
+
+func recordSignal(ctx context.Context, tx pgx.Tx, workspace, source string, event signals.Event) error {
+	delivery := sha256.Sum256([]byte(event.ID))
+	fingerprint := sha256.Sum256([]byte(event.Fingerprint))
+	_, err := tx.Exec(ctx, `WITH accepted AS (
+		INSERT INTO signal_receipts(workspace_id,source_id,delivery) VALUES($1,$2,$3)
+		ON CONFLICT DO NOTHING RETURNING workspace_id,source_id
+	)
+	INSERT INTO signals(workspace_id,source_id,fingerprint,title,severity)
+	SELECT workspace_id,source_id,$4,$5,$6 FROM accepted
+	ON CONFLICT (source_id,fingerprint) DO UPDATE SET
+		occurrences=signals.occurrences+1, last_seen=greatest(signals.last_seen,excluded.last_seen),
+		title=excluded.title,severity=excluded.severity`,
+		workspace, source, delivery[:], hex.EncodeToString(fingerprint[:]), event.Title, event.Severity)
+	return err
+}

@@ -53,6 +53,11 @@ func (h *Handler) Routes() http.Handler {
 		r.Delete("/repositories/{repositoryID}", h.disconnectRepository)
 		r.Get("/repositories/{repositoryID}/analysis", h.analysis)
 		r.Post("/repositories/{repositoryID}/analysis", h.analysis)
+		r.Get("/signals", h.signals)
+		r.Post("/signals/{signalID}/investigate", h.startInvestigation)
+		r.Post("/sources/sentry/projects", h.sentryProjects)
+		r.Post("/sources", h.createSource)
+		r.Delete("/sources/{sourceID}", h.deleteSource)
 		r.Get("/audit-events", h.auditEvents)
 	})
 	return r

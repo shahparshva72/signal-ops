@@ -25,6 +25,12 @@ export const describeAuditEvent = (event: AuditEvent) => {
   const actor = event.actor?.name ?? "GitHub";
   const metadata = event.metadata;
   switch (event.event_type) {
+    case "source_added":
+      return `${actor} connected a ${text(metadata.kind)} source`;
+    case "source_removed":
+      return `${actor} removed a ${text(metadata.kind)} source`;
+    case "signal_investigated":
+      return `${actor} started a signal investigation`;
     case "repository_analysis_requested":
       return `${actor} requested analysis of commit ${text(metadata.commit_sha).slice(0, 8)}`;
     case "repository_analysis_completed":
