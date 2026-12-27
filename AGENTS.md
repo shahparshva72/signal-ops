@@ -22,3 +22,4 @@
 - `AUTH_TEST_DATABASE_URL` enables PostgreSQL integration tests. Use `testdb.Tx` (isolated schema in an outer transaction, rolled back) and `testdb.Pool` only for concurrency tests; GitHub endpoints are mocked. Ordinary `pnpm check` skips these tests without the variable.
 - The API uses an egress Docker network to contact GitHub; the database stays on the internal backend network. Webhook signatures and delivery deduplication protect revocation handlers.
 - CI lives in `.github/workflows/ci.yml`: `pnpm check` with a PostgreSQL service (integration tests enabled), `go mod tidy -diff`, govulncheck, and a Compose stack smoke test. Actions are pinned to commit SHAs; Dependabot updates them weekly with a 7-day cooldown.
+- `pnpm install` points `core.hooksPath` at `.githooks`; the pre-commit hook runs `pnpm format:check`, `pnpm lint`, and `pnpm typecheck`.
