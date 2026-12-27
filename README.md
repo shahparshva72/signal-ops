@@ -88,8 +88,8 @@ variables; they do not load `.env` automatically. Compose reads `.env` itself.
 
 ## Migrations
 
-Create sequential pairs such as `000007_add_projects.up.sql` and
-`000007_add_projects.down.sql` in `apps/api/migrations`. SQL is embedded at build
+Create sequential pairs such as `000008_add_projects.up.sql` and
+`000008_add_projects.down.sql` in `apps/api/migrations`. SQL is embedded at build
 time, so rebuild containers after adding a migration.
 
 ```sh
@@ -428,8 +428,7 @@ back drops all analysis jobs and summaries.
 
 ## Signals and connectors
 
-Apply migrations through version 6 and restart the API. Connect a GitHub repository. In **Signals →
-Manage sources**, choose a provider, select the project and repository, and enter a
+Apply migrations through version 7 and restart the API. Connect a GitHub repository. In **Integrations → Add integration**, choose a provider, select the project and repository, and enter a
 unique secret. Owners and admins manage connections. All workspace members can read
 the latest 100 grouped signals across active repositories. Titles may contain private
 data. Redact upstream and send only what the whole workspace can see.
@@ -481,7 +480,7 @@ transitions, and OTLP counts distinct JSON records. Counts reflect deliveries,
 not the incident totals reported by providers. Times refer to receipt. Receipts
 and groups persist until disconnection. Plan for database growth.
 
-For MCP choose **MCP tool bridge** and set the same two environment variables
+For local MCP choose **Custom MCP server → Use my own local bridge** and set the same two environment variables
 locally. Run `uv run tools/mcp_bridge.py config.json` on a trusted machine.
 The optional Python client calls one explicitly selected tool on a local stdio
 or remote Streamable HTTP server. Example for a tool returning a list in
@@ -516,43 +515,74 @@ requesting manager receives repository context. This action uses no model
 credits, makes no diagnosis and creates no external tickets.
 
 To add another native provider, register verification and decoding functions in
-`apps/api/internal/signals`, add a provider option to the Signals form and test
+`apps/api/internal/signals`, add a provider option to the Integrations form and test
 the payload contract. The API owns tenant routing, validation, atomic receipt
 deduplication and grouping for every provider.
 
 ### Managed MCP on Fly Sprites
 
-To run without a local scheduler, rebuild the API and apply migration 6.
-Set `SPRITES_TOKEN` and define `MCP_PROFILES` as a JSON object in the API
-environment. Example for Compose's .env file (replace the example server):
+Rebuild the API and apply migrations through version 7. Set `SPRITES_TOKEN` and
+`MCP_OPERATOR_GITHUB_ID` (the deployment operator's numeric GitHub user ID)
+and restart. That user must also be a workspace owner or admin. Under
+**Integrations → Deployment-wide MCP policy**, approve exact trusted hostnames
+and pinned packages. Both lists start empty. Changes apply across workspaces
+without a restart. Approve only domains with trusted DNS and packages whose
+code, dependencies and supported arguments you trust with connector secrets.
 
-```dotenv
-MCP_PROFILES='{"monitoring":{"url":"https://mcp.example.org/mcp","tools":["list_errors"]}}'
-```
+Defaults allow five MCP sources per workspace, 100 admissions per workspace and
+1,000 across the deployment per UTC day. Adjust these in the same panel.
+Discovery, manual and scheduled runs share the budget. Deletion does not refund
+usage. Over-budget requests return HTTP 429 and scheduled runs skip admission.
+Without a Sprite token you can still pause schedules.
 
-For a trusted stdio tool, replace `url` with `"command":"uvx","args":["your-reviewed-server==1.0.0"]`.
-The executable must work on a fresh Sprite. Credentials belong in the dashboard,
-never in profile URLs or arguments. Only the operator can define a profile.
-Use reviewed read-only tools with tightly scoped service credentials. Managers
-control tool arguments and can initiate billable runs. All enabled profiles
-are available to every workspace. Keep settings consistent across replicas.
-Changing a profile invalidates prior connections to it until rediscovery.
+1. Open **Integrations → Add integration → Custom MCP server** as a workspace
+   owner or admin. Name the connection and choose an active GitHub repository.
+2. For Streamable HTTP, enter a public HTTPS URL on port 443 without credentials,
+   an explicit port, query or fragment. For stdio, choose npm or Python, provide a
+   reviewed package with an exact version (e.g. `@team/server@1.2.3` or
+   `team-server==1.2.3`), then enter arguments and required HTTPS hostnames one per line.
+   The Sprite must have `npx` or `uvx` for the selected runner. Shell commands and
+   arbitrary environment variables are not accepted.
+3. Enter an optional scoped, read-only service token. The HTTPS client uses
+   bearer authentication. A stdio process receives `MCP_TOKEN`. Do not put
+   credentials in URLs, arguments or field mappings. Click **Connect and discover tools**.
+   Creation and queueing are atomic. Managed setup generates its own webhook
+   secret. To post from the standalone bridge, select the local option instead
+   and supply a secret you control.
+4. Review the tools under **Manage in Sprites**, select a trusted read-only tool
+   and explicitly approve its use. Supply JSON arguments, a list path if needed,
+   and a mapping such as `{"id":"uuid","title":"message","severity":"level"}`.
+   Save and try **Run now** before enabling a schedule. The approval checkbox
+   records your choice. It cannot guarantee a remote tool is read-only.
+5. Use **Update schedule** to change frequency without replacing the mappings.
+   Choose manual, 15 minutes, one hour, six hours or one day. Pause prevents
+   future scheduling. Queued and active runs can finish. The API must be online.
+   **Replace connection** replaces credentials and clears tool selection
+   and scheduling. Removing a source deletes its settings, history and signals.
 
-1. In **Signals → Manage sources**, create an MCP tool bridge source mapped to
-   a repository. Use a separate random source secret for its webhook endpoint.
-2. Open **Manage in Sprites**. Select the profile, optionally enter the MCP
-   bearer token and click **Test connection and discover tools**. For stdio the
-   token is available as `MCP_TOKEN`. Reconnecting clears the selected tool and
-   schedule. Only allowed tools returned by the server are selectable.
-3. Choose a tool, supply a JSON arguments object, optional result list path and
-   field mapping such as `{"id":"uuid","title":"message","severity":"level"}`.
-   Keep the frequency manual until you verify **Run now**. Saving settings
-   replaces all mappings and arguments. Stored settings are encrypted and
-   their contents are never returned by the management endpoint.
-4. Set an interval of 15 minutes, one hour, six hours or one day. The API must
-   stay online. Pause prevents future scheduling. Queued and active runs can
-   still finish. One run per source can be active. Missed ticks are coalesced.
-   Removing the source deletes settings, history and signals.
+New server definitions, credentials, arguments and mappings are encrypted in the
+workspace's existing MCP binding. They are never returned to the browser. The
+Sprite must accept a network policy before the API sends the execution script.
+The API verifies the installed allow rules and final deny rule by reading them
+back before execution. It checks all DNS answers for public addresses before
+provisioning and again before execution. These checks run on the API host and
+cannot pin the addresses resolved inside Fly: treat them as an early refusal,
+not as isolation. Isolation comes from the Sprite policy, which Fly enforces on
+the host. It allows the Python dependency registries, the npm registry for npm
+packages, and the configured endpoint or stdio hosts, then denies everything
+else. Sprites domain rules take no port: an approved host is reachable over
+HTTP and HTTPS, and every other port, protocol and direct IP connection is
+refused. Fly resolves approved names itself and re-signs HTTPS with a CA unique
+to the Sprite, so the worker passes the standard trust-store variables to stdio
+servers. Fly does not document whether an approved name that resolves to a
+private address is refused on Sprites 2, so approve only hostnames whose DNS
+you trust. Use only trusted packages,
+servers and workspace managers. Managers can incur costs, choose destinations and
+run third-party code with the supplied connector credential.
+
+Older connections created with `MCP_PROFILES` still resolve their deployment
+profile. Keep it configured until each has been replaced through the UI. Those
+older connections retain their existing execution policy and tool restrictions.
 
 Each discovery or collection starts a disposable Sprite with Python 3 and
 `uv`, runs the shared MCP client and requests deletion on exit. Only the
@@ -562,5 +592,20 @@ No public callback, Claude token or model call is required. Server-side limits
 include ten discovery pages, 100 records, 512 KiB of results and a five-minute
 execution timeout. The dashboard shows ten recent runs and safe failure codes.
 Records count includes retries. Check the Sprites dashboard for orphaned
-instances after crashes or cleanup warnings. Rolling back migration 6 removes
+instances after crashes or cleanup warnings. Rolling back migration 7 drops policy
+and usage data. Rolling back migration 6 removes
 managed schedules and history but preserves source webhooks and existing signals.
+
+### Connector regression checks
+
+After building the web app, run `python3 tools/check_connector_forms.py` with
+Python Playwright and Chromium installed. The browser test mocks the API.
+For a billable network check with `SPRITES_TOKEN` exported, run
+`SIGNALOPS_LIVE_POLICY=1 go test ./apps/api/internal/workspace -run '^TestLiveSpriteNetworkPolicy$' -count=1 -v`.
+This creates a temporary Sprite and requests deletion on exit. It checks an
+approved host, an unapproved domain, unapproved ports, a direct IP connection
+and a redirect to an unapproved host. To install and call small pinned npm and
+Python reference servers under the same policy (two Sprites, canary token), run
+`SIGNALOPS_LIVE_MCP=1 go test ./apps/api/internal/workspace -run '^TestLiveMCPConnectors$' -count=1 -timeout=12m -v`.
+Run both after changing the policy shape or the worker program: the mocked
+tests cannot tell whether Fly accepts a rule.

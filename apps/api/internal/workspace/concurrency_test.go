@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	ghub "github.com/shahparshva72/signal-ops/apps/api/internal/integrations/github"
 	"github.com/shahparshva72/signal-ops/apps/api/internal/testdb"
 )
 
@@ -196,4 +197,35 @@ func queryPoolUserID(t *testing.T, pool *pgxpool.Pool, githubID int64) string {
 		t.Fatal(err)
 	}
 	return id
+}
+
+func TestConcurrentMCPGlobalLimit(t *testing.T) {
+	t.Setenv("SPRITES_TOKEN", "fake")
+	pool := testdb.Pool(t)
+	h := harnessForDB(t, pool)
+	owner := h.login("owner")
+	h.mock.setRepositories(42, ghub.Repository{ID: 99, FullName: "team/service"})
+	roots := []string{}
+	for _, name := range []string{"First", "Second"} {
+		root := "/api/workspaces/" + createWorkspace(t, owner, name).ID
+		if r := owner.request("POST", root+"/repositories", `{"repository_id":99,"installation_id":42}`); r.Code != 200 {
+			t.Fatal(r.Body.String())
+		}
+		roots = append(roots, root)
+	}
+	if _, err := pool.Exec(context.Background(), "UPDATE mcp_policy SET hosts=ARRAY['mcp.example.org'],global_daily=1"); err != nil {
+		t.Fatal(err)
+	}
+	codes := concurrentRequests(2, func(i int) (int, string) {
+		r := owner.request("POST", roots[i]+"/sources", `{"kind":"mcp","project":"demo","repository_id":99,"connection":{"transport":"https","endpoint":"https://mcp.example.org/mcp"}}`)
+		return r.Code, r.Body.String()
+	})
+	if !(codes[0] == 201 && codes[1] == 429 || codes[1] == 201 && codes[0] == 429) {
+		t.Fatal(codes)
+	}
+	for _, table := range []string{"signal_sources", "mcp_runs"} {
+		if poolCount(t, pool, "SELECT count(*) FROM "+table) != 1 {
+			t.Fatal(table)
+		}
+	}
 }

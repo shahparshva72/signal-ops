@@ -88,14 +88,20 @@ func decodeMemory(out []byte) (json.RawMessage, error) {
 
 // ExecutionProvider owns a single disposable execution environment per invocation.
 type ExecutionProvider interface {
-	Execute(context.Context, []byte) ([]byte, error)
+	Execute(context.Context, []byte, ...string) ([]byte, error)
 }
 
 type spriteProvider struct {
 	transport http.RoundTripper
+	lookup    lookupIP
 }
 
-func (p spriteProvider) Execute(ctx context.Context, program []byte) ([]byte, error) {
+func (p spriteProvider) Execute(ctx context.Context, program []byte, domains ...string) ([]byte, error) {
+	if len(domains) > 0 {
+		if err := p.checkHosts(ctx, domains); err != nil {
+			return nil, err
+		}
+	}
 	name := "signalops-" + hex.EncodeToString(randBytes())
 	client := http.Client{Transport: p.transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	call := func(ctx context.Context, method, path, mime string, body io.Reader) ([]byte, error) {
@@ -105,6 +111,9 @@ func (p spriteProvider) Execute(ctx context.Context, program []byte) ([]byte, er
 		}
 		req.Header.Set("Authorization", "Bearer "+os.Getenv("SPRITES_TOKEN"))
 		req.Header.Set("Content-Type", mime)
+		if policyPath(path) {
+			req.Header.Set("Sprites-Api-Version", "2026-12-01")
+		}
 		res, err := client.Do(req)
 		if err != nil {
 			return nil, errAnalysis
@@ -127,5 +136,20 @@ func (p spriteProvider) Execute(ctx context.Context, program []byte) ([]byte, er
 		}
 	}()
 
+	if len(domains) > 0 {
+		policy := networkFor(domains)
+		body, _ := json.Marshal(policy)
+		path := "/" + name + "/policy/network"
+		if _, err := call(ctx, "POST", path, "application/json", bytes.NewReader(body)); err != nil {
+			return nil, errPolicy
+		}
+		readback, err := call(ctx, "GET", path, "application/json", nil)
+		if err != nil || !policy.matches(readback) {
+			return nil, errPolicy
+		}
+		if err := p.checkHosts(ctx, domains); err != nil {
+			return nil, err
+		}
+	}
 	return call(ctx, "POST", "/"+name+"/exec?cmd=python3&stdin=true", "application/octet-stream", bytes.NewReader(program))
 }
