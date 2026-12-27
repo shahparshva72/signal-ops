@@ -42,6 +42,16 @@ export const describeAuditEvent = (event: AuditEvent) => {
       return `${actor} connected a ${text(metadata.kind)} source`;
     case "source_removed":
       return `${actor} removed a ${text(metadata.kind)} source`;
+    case "incident_defaults":
+      return actor + " changed incident source defaults";
+    case "incident_settings":
+      return actor + " changed correlation settings";
+    case "incident_merge":
+      return actor + " merged incidents";
+    case "incident_split":
+      return actor + " split a signal into a new incident";
+    case "incident_status":
+      return actor + " marked an incident " + text(metadata.status);
     case "investigation_settings_updated":
       return actor + " updated investigation settings";
     case "investigation_queued":

@@ -1,3 +1,4 @@
+import { IncidentBoard } from "./incident-board.tsx";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
@@ -23,6 +24,7 @@ import { ProblemNote, field, muted, resultValue } from "./ui.tsx";
 type Section =
   | "integrations"
   | "overview"
+  | "incidents"
   | "signals"
   | "repositories"
   | "members"
@@ -31,6 +33,7 @@ type Section =
 const sections: ReadonlyArray<[Section, string]> = [
   ["overview", "Overview"],
   ["integrations", "Integrations"],
+  ["incidents", "Incidents"],
   ["signals", "Signals"],
   ["repositories", "Repositories"],
   ["members", "Members"],
@@ -129,6 +132,7 @@ export function WorkspaceShell({ user }: { user: Session["user"] }) {
               integrations
             />
           ) : null}
+          {section === "incidents" ? <IncidentBoard ws={active} user={user.id} /> : null}
           {section === "signals" ? (
             <WorkspaceSignals key={active} workspaceID={active} userID={user.id} />
           ) : null}

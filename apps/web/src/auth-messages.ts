@@ -5,6 +5,15 @@ import type { ApiError } from "./auth-api.ts";
 export type Problem = { readonly message: string; readonly reauthorize: boolean };
 
 const problems: Record<string, Problem> = {
+  incident_scope: {
+    message:
+      "This merge crosses a repository or environment boundary. Review correlation settings.",
+    reauthorize: false,
+  },
+  incident_missing: {
+    message: "The incident changed or is unavailable. Refresh incidents.",
+    reauthorize: false,
+  },
   mcp_disabled: {
     message:
       "Managed runs are disabled. The operator must configure Sprites before scheduling or running tools.",

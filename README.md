@@ -88,8 +88,8 @@ variables; they do not load `.env` automatically. Compose reads `.env` itself.
 
 ## Migrations
 
-Create sequential pairs such as `000009_add_projects.up.sql` and
-`000009_add_projects.down.sql` in `apps/api/migrations`. SQL is embedded at build
+Create sequential pairs such as `000010_add_projects.up.sql` and
+`000010_add_projects.down.sql` in `apps/api/migrations`. SQL is embedded at build
 time, so rebuild containers after adding a migration.
 
 ```sh
@@ -428,7 +428,7 @@ back drops all analysis jobs and summaries.
 
 ## Signals and connectors
 
-Apply migrations through version 8 and restart the API. Connect a GitHub repository. In **Integrations → Add integration**, choose a provider, select the project and repository, and enter a
+Apply migrations through version 9 and restart the API. Connect a GitHub repository. In **Integrations → Add integration**, choose a provider, select the project and repository, and enter a
 unique secret. Owners and admins manage connections. All workspace members can read
 the latest 100 grouped signals across active repositories. Titles may contain private
 data. Redact upstream and send only what the whole workspace can see.
@@ -506,6 +506,64 @@ Run once per scheduled interval with your own scheduler. The bridge does not
 auto-discover tools, perform OAuth, follow pagination or run a background daemon.
 Test with `uv run --with mcp==1.30.0 tools/test_mcp_bridge.py`.
 
+### Incident correlation
+
+Apply migration 9 before starting this API. Each pre-existing signal group starts in
+its own open incident. Under **Incidents → Correlation settings**, owners and admins
+can tune grouping, reopen behavior and optional AI review. Members can read the
+board. Changes apply to future deliveries. The board lists the 100 most recently
+updated incidents and the 50 most recently observed groups per incident.
+
+All connectors share the same ingestion and matching path. Generic webhooks and MCP
+accept these optional normalized fields. For MCP, map the paths in **Integrations**
+using the existing field mapping editor. For example:
+
+```json
+{
+  "id": "id",
+  "title": "message",
+  "service": "resource.service",
+  "environment": "deployment.env",
+  "release": "deployment.version",
+  "trace_id": "trace",
+  "endpoint": "http.route",
+  "error_type": "exception.type",
+  "timestamp": "observed_at",
+  "attributes": "safe_labels"
+}
+```
+
+Use RFC 3339 timestamps, route templates and at most 12 explicitly safe string
+attributes. Query strings and fragments are stripped from endpoints. Never map
+credentials, personal data or unfiltered headers. Normalized metadata is visible
+to workspace members. Native adapters read supported fields from Grafana labels,
+PostHog properties, Sentry issues and OTLP resource/log attributes. Set fallback
+service, environment and release under **Integrations → Incident defaults** for
+any source. Incoming values take precedence.
+
+- Deliveries remain deduplicated by source and delivery ID. A source fingerprint
+  is grouped separately per environment. Repeat deliveries keep manual assignments,
+  reopen resolved incidents by default and leave dismissed incidents closed.
+- New groups compare against up to 250 recent open or investigating groups within
+  30 minutes of event time (receipt time when absent). The highest score of at
+  least 75 wins. Equal scores favor the most recently observed candidate, then ID.
+  A matching trace scores 100. Otherwise add 75 for an identical title ignoring
+  case, 35 for service, 40 each for endpoint and error type, 10 for release and
+  15 once for shared attributes. Scores cap at 100 and are heuristic points.
+- Cross-environment and cross-repository grouping are off by default, including
+  manual merges. Workspace boundaries always apply. Split moves one full signal
+  group into a new open incident. Merge keeps the destination status. Timeline
+  rows show the latest event in each group, its total count and grouping reason.
+- Choose **Investigate incident** on a timeline entry to use its linked repository,
+  pinned memory and up to eight other linked groups in that repository. For an
+  incident spanning repositories, run one investigation per repository. The
+  optional AI review asks Claude to assess grouping and suggest splits in that
+  manual run. It never auto-merges, starts a paid run or publishes issues.
+  Reports remain private to the requester under the existing access checks.
+
+Rolling back migration 9 removes grouping, settings, labels and incident links.
+The original signal records and investigation reports remain.
+
 ### Manual investigation
 
 Run repository analysis first. **View saved context** verifies
@@ -574,7 +632,7 @@ deletes investigation settings, budgets and reports.
 
 ### Managed MCP on Fly Sprites
 
-Rebuild the API and apply migrations through version 8. Set `SPRITES_TOKEN` and
+Rebuild the API and apply migrations through version 9. Set `SPRITES_TOKEN` and
 `MCP_OPERATOR_GITHUB_ID` (the deployment operator's numeric GitHub user ID)
 and restart. That user must also be a workspace owner or admin. Under
 **Integrations → Deployment-wide MCP policy**, approve exact trusted hostnames

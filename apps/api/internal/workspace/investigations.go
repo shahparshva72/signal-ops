@@ -58,6 +58,11 @@ func (h *Handler) investigations(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := chi.URLParam(r, "signalID")
+	group := r.URL.Query().Get("incident")
+	if group != "" && !uuidPattern.MatchString(group) {
+		h.writeError(w, errIncidentMissing)
+		return
+	}
 	if !uuidPattern.MatchString(id) {
 		respond.Error(w, 404, "signal_missing")
 		return
@@ -91,7 +96,7 @@ func (h *Handler) investigations(w http.ResponseWriter, r *http.Request) {
  FROM workspaces w JOIN workspace_repositories r ON r.workspace_id=w.id
  JOIN signal_sources s ON s.workspace_id=w.id AND s.repository_id=r.github_repository_id
  JOIN signals e ON e.workspace_id=w.id AND e.source_id=s.id
- WHERE w.id=$1 AND r.github_repository_id=$2 AND e.id=$3`, j.workspace, j.repo, id).Scan(&raw, &daily, &used)
+ WHERE w.id=$1 AND r.github_repository_id=$2 AND e.id=$3 AND ($4::text='' OR e.incident_id=nullif($4,'')::uuid)`, j.workspace, j.repo, id, group).Scan(&raw, &daily, &used)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return &Error{404, "signal_missing"}
 		}
@@ -130,7 +135,7 @@ func (h *Handler) investigations(w http.ResponseWriter, r *http.Request) {
 				return &Error{409, "investigation_disabled"}
 			}
 			status = 202
-			job, err := queueInvestigation(ctx, tx, j, id, p, raw)
+			job, err := queueInvestigation(ctx, tx, j, id, group, p, raw)
 			result = map[string]string{"id": job}
 			return err
 		}
@@ -138,8 +143,8 @@ func (h *Handler) investigations(w http.ResponseWriter, r *http.Request) {
 		err = tx.QueryRow(ctx, `SELECT coalesce(jsonb_agg(t ORDER BY created_at DESC),'[]') FROM (
  SELECT i.id,i.status,i.failure,i.model,i.commit_sha,a.commit_sha AS memory_sha,i.created_at,i.report
  FROM investigations i JOIN repository_analyses a ON a.workspace_id=i.workspace_id AND a.id=i.analysis_id
- WHERE i.workspace_id=$1 AND i.signal_id=$2 AND i.requested_by=$3 AND a.github_repository_id=$4 AND a.installation_id=$5
- ORDER BY i.created_at DESC LIMIT 10) t`, j.workspace, id, j.user, j.repo, j.installation).Scan(&history)
+ WHERE i.workspace_id=$1 AND (($6::text='' AND i.signal_id=$2 AND i.incident_id IS NULL) OR i.incident_id=nullif($6,'')::uuid) AND i.requested_by=$3 AND a.github_repository_id=$4 AND a.installation_id=$5
+ ORDER BY i.created_at DESC LIMIT 10) t`, j.workspace, id, j.user, j.repo, j.installation, group).Scan(&history)
 		if err != nil {
 			return err
 		}
@@ -155,11 +160,15 @@ func (h *Handler) investigations(w http.ResponseWriter, r *http.Request) {
 }
 
 // Call with the workspace locked and the requester authorized. Duplicate clicks are free.
-func queueInvestigation(ctx context.Context, tx pgx.Tx, j analysisJob, id string, p investigationSettings, raw []byte) (string, error) {
-	var active, actor string
-	err := tx.QueryRow(ctx, `SELECT id::text,requested_by::text FROM investigations WHERE workspace_id=$1 AND signal_id=$2 AND status IN ('queued','running')`, j.workspace, id).Scan(&active, &actor)
+func queueInvestigation(ctx context.Context, tx pgx.Tx, j analysisJob, id, group string, p investigationSettings, raw []byte) (string, error) {
+	var active, actor, scope string
+	var activeRepo int64
+	err := tx.QueryRow(ctx, `SELECT i.id::text,i.requested_by::text,coalesce(i.incident_id::text,''),a.github_repository_id
+ FROM investigations i JOIN repository_analyses a ON a.workspace_id=i.workspace_id AND a.id=i.analysis_id
+ WHERE i.workspace_id=$1 AND (i.signal_id=$2 OR i.incident_id=nullif($3,'')::uuid)
+ AND i.status IN ('queued','running') ORDER BY (i.signal_id=$2) DESC LIMIT 1`, j.workspace, id, group).Scan(&active, &actor, &scope, &activeRepo)
 	if err == nil {
-		if actor != j.user {
+		if actor != j.user || scope != group || activeRepo != j.repo {
 			return "", &Error{409, "investigation_busy"}
 		}
 		return active, nil
@@ -183,10 +192,10 @@ func queueInvestigation(ctx context.Context, tx pgx.Tx, j analysisJob, id string
 	if tag.RowsAffected() == 0 {
 		return "", &Error{429, "investigation_budget"}
 	}
-	err = tx.QueryRow(ctx, `INSERT INTO investigations(workspace_id,signal_id,analysis_id,requested_by,commit_sha,model,settings)
- VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id::text`, j.workspace, id, analysis, j.user, j.sha, p.Model, raw).Scan(&active)
+	err = tx.QueryRow(ctx, `INSERT INTO investigations(workspace_id,signal_id,analysis_id,requested_by,commit_sha,model,settings,incident_id)
+ VALUES($1,$2,$3,$4,$5,$6,$7,nullif($8,'')::uuid) RETURNING id::text`, j.workspace, id, analysis, j.user, j.sha, p.Model, raw, group).Scan(&active)
 	if err != nil {
 		return "", err
 	}
-	return active, auditEvent(ctx, tx, j.workspace, j.user, "investigation_queued", map[string]any{"signal_id": id, "id": active})
+	return active, auditEvent(ctx, tx, j.workspace, j.user, "investigation_queued", map[string]any{"signal_id": id, "id": active, "incident_id": group})
 }

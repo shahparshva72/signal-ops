@@ -11,13 +11,50 @@ from mcp_bridge import collect, endpoint, normalize
 
 class BridgeTest(unittest.TestCase):
     def test_mapping(self):
-        config = {"items": "payload.rows", "fields": {"id": "key", "title": "detail.name"}}
-        data = {"payload": {"rows": [{"key": 42, "detail": {"name": "failure", "secret": "x"}}]}}
+        config = {
+            "items": "payload.rows",
+            "fields": {"id": "key", "title": "detail.name"},
+        }
+        data = {
+            "payload": {
+                "rows": [{"key": 42, "detail": {"name": "failure", "secret": "x"}}]
+            }
+        }
         self.assertEqual(normalize(data, config), [{"id": "42", "title": "failure"}])
         with self.assertRaises(ValueError):
             normalize([{}] * 101, {})
         with self.assertRaises(ValueError):
             endpoint("http://example.org")
+
+    def test_incident_fields(self):
+        fields = {
+            "id": "key",
+            "title": "name",
+            "trace_id": "detail.trace",
+            "attributes": "tags",
+            "timestamp": "time",
+        }
+        row = {
+            "key": "a",
+            "name": "timeout",
+            "detail": {"trace": "abc", "secret": "omit"},
+            "tags": {"zone": "west"},
+            "time": "2026-12-01T10:00:00Z",
+        }
+        self.assertEqual(
+            normalize(row, {"fields": fields}),
+            [
+                {
+                    "id": "a",
+                    "title": "timeout",
+                    "trace_id": "abc",
+                    "attributes": {"zone": "west"},
+                    "timestamp": row["time"],
+                }
+            ],
+        )
+        with self.assertRaises(ValueError):
+            normalize(dict(row, tags={"x": {"nested": 1}}), {"fields": fields})
 
     def test_stdio(self):
         with TemporaryDirectory() as directory:
@@ -39,7 +76,9 @@ server.run(transport="stdio")
                 if "PYTHONPATH" in os.environ:
                     cfg["pass_env"] = ["PYTHONPATH"]
                 self.assertEqual(asyncio.run(collect(cfg, discover=True)), ["alerts"])
-                self.assertEqual(asyncio.run(collect(cfg)), [{"id": "test", "title": "CPU spike"}])
+                self.assertEqual(
+                    asyncio.run(collect(cfg)), [{"id": "test", "title": "CPU spike"}]
+                )
 
 
 if __name__ == "__main__":

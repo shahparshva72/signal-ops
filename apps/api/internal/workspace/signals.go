@@ -19,7 +19,7 @@ func (h *Handler) signals(w http.ResponseWriter, r *http.Request) {
 	}
 	var result json.RawMessage
 	err := h.service.store.db.QueryRow(r.Context(), `WITH sources AS (
-		SELECT s.id,s.kind,s.project,s.repository_id,r.full_name,r.status
+		SELECT s.id,s.kind,s.project,s.incident_defaults,s.repository_id,r.full_name,r.status
 		FROM signal_sources s JOIN workspace_repositories r
 		ON r.workspace_id=s.workspace_id AND r.github_repository_id=s.repository_id
 		WHERE s.workspace_id=$1

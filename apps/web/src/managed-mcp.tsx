@@ -215,6 +215,11 @@ function Panel({ path, onIngest }: { path: string; onIngest: () => void }) {
                 />
                 <label>
                   Fields mapped to result paths
+                  <span className={muted + " block text-sm"}>
+                    Map id and title. Optional keys include severity, fingerprint, service,
+                    environment, release, trace_id, endpoint, error_type, timestamp (RFC 3339) and
+                    attributes (small string map). Only map values safe for all workspace members.
+                  </span>
                   <textarea
                     className={field + " block w-full"}
                     name="fields"

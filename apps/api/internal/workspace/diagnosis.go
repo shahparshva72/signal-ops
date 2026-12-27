@@ -24,6 +24,8 @@ var diagnosisScript string
 func claudeToken() string { return os.Getenv("CLAUDE_CODE_OAUTH_TOKEN") }
 
 type incident struct {
+	Group        json.RawMessage   `json:"incident_member,omitempty"`
+	Review       bool              `json:"-"`
 	Title        string            `json:"title"`
 	Severity     string            `json:"severity"`
 	Count        int64             `json:"occurrences"`
@@ -154,12 +156,19 @@ func (in *incident) prompt(limit int) (string, error) {
 			view.Files[name] = numbered(text)
 		}
 		b, _ := json.Marshal(view)
-		return diagnosticPrompt + string(b)
+		instruction := diagnosticPrompt
+		if in.Group != nil {
+			instruction += "Nearby signals are linked members of this incident in the selected repository. Investigate them together. "
+			if in.Review {
+				instruction += "In the hypothesis assess the correlation, flag likely unrelated members and suggest any manual splits. "
+			}
+		}
+		return instruction + string(b)
 	}
 	for key, value := range in.Memory {
 		in.Memory[key] = prefix(value, 512)
 	}
-	if len(render()) > limit/2 {
+	if in.Group == nil && len(render()) > limit/2 {
 		in.Related = nil
 	}
 	if len(render()) > limit*3/4 {

@@ -4,7 +4,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"strconv"
 	"strings"
+	"time"
 )
 
 func digest(body []byte) string {
@@ -19,6 +21,7 @@ func sentry(project string, body []byte) ([]Event, error) {
 		Action string
 		Data   struct {
 			Issue struct {
+				Metadata
 				ID      json.Number
 				Title   string
 				Level   string
@@ -36,7 +39,7 @@ func sentry(project string, body []byte) ([]Event, error) {
 	if issue.ID == "" || payload.Action == "" || (project != issue.Project.ID.String() && project != issue.Project.Slug) {
 		return nil, invalid
 	}
-	return []Event{{digest(body), payload.Action + " · " + issue.Title, issue.Level, issue.ID.String()}}, nil
+	return []Event{{ID: digest(body), Title: payload.Action + " · " + issue.Title, Severity: issue.Level, Fingerprint: issue.ID.String(), Metadata: issue.Metadata}}, nil
 }
 
 func grafana(_ string, body []byte) ([]Event, error) {
@@ -62,7 +65,7 @@ func grafana(_ string, body []byte) ([]Event, error) {
 			return nil, invalid
 		}
 		id := a.Fingerprint + ":" + a.StartsAt + ":" + a.Status
-		events = append(events, Event{id, a.Status + " · " + title, a.Labels["severity"], a.Fingerprint})
+		events = append(events, Event{ID: id, Title: a.Status + " · " + title, Severity: a.Labels["severity"], Fingerprint: a.Fingerprint, Metadata: labels(a.Labels), Timestamp: eventTime(a.StartsAt)})
 	}
 	return events, nil
 }
@@ -77,10 +80,13 @@ func posthog(_ string, body []byte) ([]Event, error) {
 		body = wrapper.Event
 	}
 	var event struct {
+		Timestamp  string
 		UUID       string
 		Event      string
 		Properties struct {
-			Type string `json:"$exception_type"`
+			Service, Environment, Release, Endpoint string
+			Trace                                   string `json:"trace_id"`
+			Type                                    string `json:"$exception_type"`
 		}
 	}
 	if err := json.Unmarshal(body, &event); err != nil {
@@ -90,14 +96,16 @@ func posthog(_ string, body []byte) ([]Event, error) {
 	if event.Event == "$exception" {
 		level = "error"
 	}
-	return []Event{{event.UUID, strings.TrimSpace(event.Event + " " + event.Properties.Type), level, ""}}, nil
+	p := event.Properties
+	return []Event{{ID: event.UUID, Title: strings.TrimSpace(event.Event + " " + p.Type), Severity: level, Metadata: Metadata{Error: p.Type, Service: p.Service, Environment: p.Environment, Release: p.Release, Endpoint: p.Endpoint, Trace: p.Trace}, Timestamp: eventTime(event.Timestamp)}}, nil
 }
 
-// A deliberately small OTLP/HTTP JSON logs subset. Attributes and stack
+// A deliberately small OTLP/HTTP JSON logs subset. Unmapped attributes and stack
 // traces are not persisted. Protobuf and compressed payloads are unsupported.
 func logs(_ string, body []byte) ([]Event, error) {
 	var payload struct {
 		ResourceLogs []struct {
+			Resource  struct{ Attributes []otelAttribute }
 			ScopeLogs []struct {
 				LogRecords []json.RawMessage
 			}
@@ -111,6 +119,9 @@ func logs(_ string, body []byte) ([]Event, error) {
 		for _, scope := range resource.ScopeLogs {
 			for _, raw := range scope.LogRecords {
 				var record struct {
+					TraceID        string
+					TimeUnixNano   json.Number
+					Attributes     []otelAttribute
 					SeverityText   string
 					SeverityNumber int
 					Body           struct{ StringValue string }
@@ -127,9 +138,34 @@ func logs(_ string, body []byte) ([]Event, error) {
 				case record.SeverityNumber >= 13:
 					level = "warning"
 				}
-				events = append(events, Event{digest(raw), record.Body.StringValue, level, ""})
+				meta := Metadata{Trace: record.TraceID}
+				for _, kv := range append(resource.Resource.Attributes, record.Attributes...) {
+					v := kv.Value.StringValue
+					switch kv.Key {
+					case "service.name":
+						meta.Service = v
+					case "deployment.environment", "deployment.environment.name":
+						meta.Environment = v
+					case "service.version":
+						meta.Release = v
+					case "http.route":
+						meta.Endpoint = v
+					case "exception.type":
+						meta.Error = v
+					}
+				}
+				var timestamp string
+				if ns, err := strconv.ParseInt(record.TimeUnixNano.String(), 10, 64); err == nil && ns > 0 {
+					timestamp = time.Unix(0, ns).UTC().Format(time.RFC3339Nano)
+				}
+				events = append(events, Event{ID: digest(raw), Title: record.Body.StringValue, Severity: level, Metadata: meta, Timestamp: timestamp})
 			}
 		}
 	}
 	return events, nil
+}
+
+type otelAttribute struct {
+	Key   string
+	Value struct{ StringValue string }
 }
