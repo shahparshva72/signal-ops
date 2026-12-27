@@ -67,7 +67,7 @@ before pulling a new major against an existing volume. The volume mounts at
 
 ## Local development
 
-Requires Go 1.27+, Node 26+, and pnpm 12.30.1. Configure `.env` as above, then:
+Requires Go 1.27.5+, Node 26+, and pnpm 12.30.1. Configure `.env` as above, then:
 
 ```sh
 pnpm install --frozen-lockfile
