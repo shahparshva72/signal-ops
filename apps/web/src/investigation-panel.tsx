@@ -1,22 +1,9 @@
 import { useEffect } from "react";
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { investigationsFor, investigateFor } from "./atoms.ts";
-import { runState, settingsInput, type View } from "./investigation.ts";
+import { failures, runState, settingsInput, type View } from "./investigation.ts";
 import { resultProblem } from "./auth-messages.ts";
 import { field, formatTime, muted, ProblemNote } from "./ui.tsx";
-
-const failures: Record<string, string> = {
-  interrupted: "The worker was interrupted or the job expired.",
-  timeout: "Time limit reached. Increase the timeout or reduce context.",
-  settings_changed: "Settings changed. Review them before retrying.",
-  access_revoked: "Workspace or repository access changed.",
-  github_access: "Could not confirm GitHub access.",
-  snapshot_failed: "Could not read the pinned source archive.",
-  context_limit: "Increase the context limit or shorten the instructions.",
-  invalid_report: "The response had an invalid format or unsupported source reference.",
-  agent_failed: "The Sprite or Claude command failed.",
-  save_failed: "Could not save the report. Check your permissions.",
-};
 
 function Report({ run, repo, head }: { run: View["history"][number]; repo: string; head: string }) {
   const report = run.report;

@@ -1,7 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Schema } from "effect";
-import { InvestigationView, runState, settingsInput, type View } from "./investigation.ts";
+import {
+  failures,
+  InvestigationView,
+  runState,
+  settingsInput,
+  type View,
+} from "./investigation.ts";
 import { investigationsFor } from "./atoms.ts";
 
 const settings = {
@@ -58,4 +64,30 @@ test("report decoder rejects an invalid diagnosis", () => {
   assert.throws(() =>
     decode({ ...view, history: [{ ...run, status: "completed", report: { confidence: 99 } }] }),
   );
+});
+
+test("every stored failure code tells the user what to do next", () => {
+  // Keep in step with the codes written by investigation_worker.go and diagnosis.go.
+  const stored = [
+    "interrupted",
+    "timeout",
+    "settings_changed",
+    "access_revoked",
+    "github_access",
+    "snapshot_failed",
+    "context_limit",
+    "invalid_report",
+    "agent_failed",
+    "save_failed",
+    "claude_auth",
+    "claude_limit",
+    "claude_unavailable",
+    "claude_failed",
+  ];
+  for (const code of stored) {
+    assert.ok(failures[code] && failures[code].length > 20, code);
+    assert.doesNotMatch(failures[code]!, /undefined|null/);
+  }
+  assert.match(failures.claude_auth!, /setup-token/);
+  assert.match(failures.claude_limit!, /limit/i);
 });

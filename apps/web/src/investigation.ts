@@ -35,6 +35,25 @@ export const InvestigationView = Schema.Struct({
   ),
 });
 export type View = typeof InvestigationView.Type;
+/** Every failure code the worker can store, with what the user can do about it. */
+export const failures: Record<string, string> = {
+  interrupted: "The worker was interrupted or the job expired.",
+  timeout: "Time limit reached. Increase the timeout or reduce context.",
+  settings_changed: "Settings changed. Review them before retrying.",
+  access_revoked: "Workspace or repository access changed.",
+  github_access: "Could not confirm GitHub access.",
+  snapshot_failed: "Could not read the pinned source archive.",
+  context_limit: "Increase the context limit or shorten the instructions.",
+  invalid_report: "The response had an invalid format or unsupported source reference.",
+  agent_failed: "The Sprite could not be created or did not respond. Retry shortly.",
+  claude_auth:
+    "Claude rejected the server's subscription token. Run claude setup-token and update CLAUDE_CODE_OAUTH_TOKEN.",
+  claude_limit: "The Claude subscription usage limit was reached. Retry later.",
+  claude_unavailable: "Claude Code is not installed on the Sprite image.",
+  claude_failed: "Claude Code exited with an error. Retry, or try another model.",
+  save_failed: "Could not save the report. Check your permissions.",
+};
+
 export function runState(view: View) {
   const last = view.history[0];
   const pending = last?.status === "queued" || last?.status === "running";

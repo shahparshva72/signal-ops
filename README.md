@@ -541,8 +541,18 @@ Enable the linked repository, save, then choose **Run investigation**.
   cannot guarantee removal of secrets. Only use data you can share with Fly and Claude.
 - The Sprite runs Claude with tools disabled. It receives a bounded prompt and
   the Claude credential. It receives no repository archive or connector tokens.
-  Suggested steps are untested. Source links point to nonblank lines in sampled
-  files. A valid line reference does not establish causality.
+  Suggested steps are untested. Excerpts are sent with numbered lines, and a
+  report is rejected unless every citation names a nonblank line that was sent.
+  A valid line reference does not establish causality, and the model can still
+  overstate its confidence.
+- A failed run stores a fixed code, never provider output: `claude_auth` (the
+  subscription token was rejected; run `claude setup-token` again),
+  `claude_limit` (subscription usage limit), `claude_unavailable` (no Claude
+  Code on the Sprite image), `claude_failed`, `agent_failed` (the Sprite could
+  not be created or reached), `timeout`, `invalid_report`, `snapshot_failed`,
+  `github_access`, `access_revoked`, `settings_changed`, `context_limit`,
+  `save_failed` and `interrupted`. Every failed run counts toward the daily
+  budget and can be retried.
 - Managers with current GitHub access can see their own ten latest runs per signal.
   Reports persist in PostgreSQL until their signal or analysis is deleted.
   Saving settings invalidates outstanding results for that repository. An already
@@ -552,8 +562,11 @@ Enable the linked repository, save, then choose **Run investigation**.
   read the view, update settings and enqueue a job respectively. Investigation
   requires an explicit request. Automated triggers and ticket publication are future work.
 
-Run `go test -race ./apps/api/internal/workspace -run TestInvestigationLifecycle -count=1 -v`
-with `AUTH_TEST_DATABASE_URL` for the mocked worker regression. For one billable
+Run `go test -race ./apps/api/internal/workspace -run 'TestInvestigation|TestDiagnos|TestSample|TestPrompt' -count=1 -v`
+with `AUTH_TEST_DATABASE_URL` for the mocked worker regressions: failure codes,
+budgets, concurrent admission, revalidation before saving, context selection
+and the Sprite program run against a stand-in Claude CLI (needs `python3`).
+`TestInvestigationTimeout` waits for the 30 second minimum; pass `-short` to skip it. For one billable
 Haiku run against synthetic data, also export `SPRITES_TOKEN` and `CLAUDE_CODE_OAUTH_TOKEN`
 and run `SIGNALOPS_LIVE_INVESTIGATION=1 go test ./apps/api/internal/workspace -run '^TestLiveSignalInvestigation$' -count=1 -timeout=5m -v`.
 Confirm the individual test passed rather than skipped. Rolling back migration 8
