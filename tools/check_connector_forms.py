@@ -62,12 +62,51 @@ with sync_playwright() as p:
             global_daily=1000,
         ),
     )
+    investigation = dict(
+        settings=dict(
+            enabled=False,
+            model="haiku",
+            context_kib=64,
+            daily=10,
+            timeout=180,
+            product="",
+            instructions="",
+        ),
+        available=True,
+        used=0,
+        head="a" * 40,
+        history=[],
+    )
     posts = []
     reject = True
 
     def route(r):
         path = r.request.url.split("test.local")[-1].split("#")[0]
         if path.startswith("/api/"):
+            if path.endswith("/investigations"):
+                if r.request.method == "PUT":
+                    investigation["settings"] = r.request.post_data_json
+                    r.fulfill(json={"id": "e"})
+                elif r.request.method == "POST":
+                    investigation.update(
+                        used=1,
+                        history=[
+                            dict(
+                                id="j",
+                                model="sonnet",
+                                created_at="2026-12-01",
+                                commit_sha="a" * 40,
+                                memory_sha="b" * 40,
+                                status="queued",
+                                failure=None,
+                                report=None,
+                            )
+                        ],
+                    )
+                    r.fulfill(status=202, json={"id": "j"})
+                else:
+                    r.fulfill(json=investigation)
+                return
             if r.request.method == "POST":
                 body = r.request.post_data_json
                 posts.append(body)
@@ -140,5 +179,48 @@ with sync_playwright() as p:
         print(
             "Rejected create and replacement kept both drafts. Successful create reset the form."
         )
+        feed["events"] = [
+            dict(
+                id="e",
+                source_id="s",
+                severity="error",
+                title="Checkout timeout",
+                occurrences=3,
+                first_seen="2026-12-01",
+                last_seen="2026-12-01",
+                investigated_at=None,
+            )
+        ]
+        page.goto("http://test.local/#signals")
+        page.reload()
+        page.get_by_text("AI investigation", exact=True).click()
+        run = page.get_by_text("Run investigation", exact=True)
+        run.wait_for()
+        assert run.is_disabled()
+        page.check("[name=enabled]")
+        page.select_option("[name=model]", "sonnet")
+        page.get_by_text("Save investigation settings").click()
+        run.click()
+        page.get_by_text("Investigation queued…").wait_for()
+        assert investigation["settings"]["model"] == "sonnet"
+        investigation["history"][0].update(
+            status="completed",
+            report=dict(
+                hypothesis="Database timeout",
+                confidence="low",
+                steps=["Start checkout"],
+                fix="Check connection pool",
+                evidence=["Three deliveries"],
+                references=[dict(path="main.go", line=2)],
+            ),
+        )
+        page.get_by_text("Refresh history").click()
+        page.get_by_text("Database timeout").wait_for()
+        page.get_by_text("Memory is from a different revision.").wait_for()
+        assert (
+            page.get_by_text("main.go:2").get_attribute("href")
+            == "https://github.com/team/api/blob/" + "a" * 40 + "/main.go#L2"
+        )
+        print("Investigation opt-in, queue and pinned report passed.")
     finally:
         browser.close()

@@ -1,0 +1,61 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { Schema } from "effect";
+import { InvestigationView, runState, settingsInput, type View } from "./investigation.ts";
+import { investigationsFor } from "./atoms.ts";
+
+const settings = {
+  enabled: true,
+  model: "haiku",
+  daily: 5,
+  timeout: 90,
+  context_kib: 64,
+  product: "Parcel tracker",
+  instructions: "Prioritize checkout",
+} as const;
+const view: View = { settings, available: true, head: "abc", used: 0, history: [] };
+const run = {
+  id: "1",
+  model: "haiku",
+  created_at: "2026-01-01",
+  commit_sha: "abc",
+  memory_sha: "def",
+  report: null,
+  failure: null,
+};
+
+test("investigation settings serialize numeric limits and explicit opt-in", () => {
+  const form = new FormData();
+  for (const [k, v] of Object.entries(settings)) form.set(k, String(v));
+  assert.deepEqual(settingsInput(form), settings);
+  form.delete("enabled");
+  assert.equal(settingsInput(form).enabled, false);
+});
+
+test("investigation action respects worker, opt-in, budget and pending jobs", () => {
+  assert.equal(runState(view).reason, null);
+  assert.ok(runState({ ...view, available: false }).reason);
+  assert.ok(runState({ ...view, settings: { ...settings, enabled: false } }).reason);
+  assert.ok(runState({ ...view, used: 5 }).reason);
+  for (const status of ["queued", "running"] as const) {
+    const s = runState({ ...view, history: [{ ...run, status }] });
+    assert.ok(s.pending && s.reason);
+  }
+  const retry = runState({ ...view, history: [{ ...run, status: "failed", failure: "timeout" }] });
+  assert.equal(retry.label, "Retry investigation");
+  assert.equal(retry.reason, null);
+});
+
+test("private investigation atoms isolate requester and workspace", () => {
+  const a = investigationsFor("/workspaces/a/signals/1/investigations#alice");
+  assert.notEqual(a, investigationsFor("/workspaces/a/signals/1/investigations#bob"));
+  assert.notEqual(a, investigationsFor("/workspaces/b/signals/1/investigations#alice"));
+});
+
+test("report decoder rejects an invalid diagnosis", () => {
+  const decode = Schema.decodeUnknownSync(InvestigationView);
+  assert.deepEqual(decode(view), view);
+  assert.throws(() =>
+    decode({ ...view, history: [{ ...run, status: "completed", report: { confidence: 99 } }] }),
+  );
+});

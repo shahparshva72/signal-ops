@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -55,19 +56,7 @@ func (h *Handler) startInvestigation(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	db := h.service.store.db
 	j := analysisJob{workspace: m.WorkspaceID, user: m.UserID}
-	err := db.QueryRow(ctx, `SELECT s.repository_id,r.github_installation_id FROM signals e
-		JOIN signal_sources s ON s.id=e.source_id AND s.workspace_id=e.workspace_id
-		JOIN workspace_repositories r ON r.workspace_id=s.workspace_id AND r.github_repository_id=s.repository_id
-		WHERE e.workspace_id=$1 AND e.id=$2 AND r.status='active'`, j.workspace, id).Scan(&j.repo, &j.installation)
-	if errors.Is(err, pgx.ErrNoRows) {
-		respond.Error(w, 404, "signal_missing")
-		return
-	}
-	if err != nil {
-		h.writeError(w, err)
-		return
-	}
-	if _, err := h.authorizeRevision(ctx, &j); err != nil {
+	if err := h.signalAccess(ctx, &j, id); err != nil {
 		h.writeError(w, err)
 		return
 	}
@@ -111,4 +100,19 @@ func (h *Handler) startInvestigation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	respond.JSON(w, 200, map[string]any{"id": id, "memory": memory, "commit": revision, "head": j.sha})
+}
+
+func (h *Handler) signalAccess(ctx context.Context, j *analysisJob, id string) error {
+	err := h.service.store.db.QueryRow(ctx, `SELECT s.repository_id,r.github_installation_id FROM signals e
+		JOIN signal_sources s ON s.id=e.source_id AND s.workspace_id=e.workspace_id
+		JOIN workspace_repositories r ON r.workspace_id=s.workspace_id AND r.github_repository_id=s.repository_id
+		WHERE e.workspace_id=$1 AND e.id=$2 AND r.status='active'`, j.workspace, id).Scan(&j.repo, &j.installation)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return &Error{404, "signal_missing"}
+	}
+	if err != nil {
+		return err
+	}
+	_, err = h.authorizeRevision(ctx, j)
+	return err
 }

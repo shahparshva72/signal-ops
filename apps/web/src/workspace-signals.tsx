@@ -1,3 +1,4 @@
+import { InvestigationPanel } from "./investigation-panel.tsx";
 import { ExecutionPolicy, policyFor } from "./mcp-policy.tsx";
 import { resetOnSuccess } from "./form-submit.ts";
 import { ConnectionFields, connectionInput } from "./mcp-connection.tsx";
@@ -162,6 +163,7 @@ export function WorkspaceSignals({
   const result = useAtomValue(action);
   const [kind, setKind] = useState("sentry");
   const [filter, setFilter] = useState("");
+  const [investigation, setInvestigation] = useState("");
   const [selected, setSelected] = useState("");
   const problem = resultProblem(feed) ?? resultProblem(result);
   const [local, setLocal] = useState(false);
@@ -402,8 +404,26 @@ export function WorkspaceSignals({
                       send({ suffix: "/signals/" + event.id + "/investigate", method: "POST" });
                     }}
                   >
-                    Investigate with saved analysis
+                    View saved context
                   </button>
+                ) : null}
+                {manager && source ? (
+                  <div className="space-y-3">
+                    <button
+                      className="button"
+                      type="button"
+                      aria-expanded={investigation === event.id}
+                      onClick={() => setInvestigation(investigation === event.id ? "" : event.id)}
+                    >
+                      {investigation === event.id ? "Close investigation" : "AI investigation"}
+                    </button>
+                    {investigation === event.id ? (
+                      <InvestigationPanel
+                        scope={path + "/signals/" + event.id + "/investigations#" + userID}
+                        repo={source.full_name}
+                      />
+                    ) : null}
+                  </div>
                 ) : null}
                 {manager && report?.id === event.id && report.memory ? (
                   <div className="space-y-2 rounded border border-emerald-950/20 p-4">

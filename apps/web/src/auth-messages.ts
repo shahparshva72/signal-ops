@@ -47,6 +47,22 @@ const problems: Record<string, Problem> = {
       "Could not list projects. Check the organization and Sentry read token, or enter a project ID manually.",
     reauthorize: false,
   },
+  invalid_investigation_settings: {
+    message: "Check limits and keep each text field within 4,000 UTF-8 bytes.",
+    reauthorize: false,
+  },
+  investigation_disabled: {
+    message: "Enable AI investigation for this repository first.",
+    reauthorize: false,
+  },
+  investigation_busy: {
+    message: "Another manager is investigating this signal.",
+    reauthorize: false,
+  },
+  investigation_budget: {
+    message: "Daily investigation limit reached. Retry after midnight UTC.",
+    reauthorize: false,
+  },
   analysis_required: {
     message: "Analyze the mapped repository in Repositories first.",
     reauthorize: false,
