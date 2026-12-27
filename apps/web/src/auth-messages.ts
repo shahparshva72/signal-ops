@@ -5,6 +5,23 @@ import type { ApiError } from "./auth-api.ts";
 export type Problem = { readonly message: string; readonly reauthorize: boolean };
 
 const problems: Record<string, Problem> = {
+  sentry_unavailable: {
+    message:
+      "Could not list projects. Check the organization and Sentry read token, or enter a project ID manually.",
+    reauthorize: false,
+  },
+  analysis_required: {
+    message: "Analyze the mapped repository in Repositories first.",
+    reauthorize: false,
+  },
+  source_exists: {
+    message: "This project is already connected for that provider.",
+    reauthorize: false,
+  },
+  invalid_source: {
+    message: "Check the project, repository and secret (24–512 characters).",
+    reauthorize: false,
+  },
   analysis_disabled: {
     message: "Configure Sprites and Claude on the API server to enable analysis.",
     reauthorize: false,

@@ -5,6 +5,7 @@ import { logoutAtom } from "./auth-atoms.ts";
 import type { Session } from "./auth-api.ts";
 import { resultProblem } from "./auth-messages.ts";
 import { AccountSettings } from "./account-settings.tsx";
+import { WorkspaceSignals } from "./workspace-signals.tsx";
 import { WorkspaceMembers } from "./workspace-members.tsx";
 import { WorkspaceOverview } from "./workspace-overview.tsx";
 import { WorkspaceRepositories } from "./workspace-repositories.tsx";
@@ -19,9 +20,10 @@ import {
 import type { WorkspaceList } from "./workspace-api.ts";
 import { ProblemNote, field, muted, resultValue } from "./ui.tsx";
 
-type Section = "overview" | "repositories" | "members" | "settings" | "account";
+type Section = "overview" | "signals" | "repositories" | "members" | "settings" | "account";
 const sections: ReadonlyArray<[Section, string]> = [
   ["overview", "Overview"],
+  ["signals", "Signals"],
   ["repositories", "Repositories"],
   ["members", "Members"],
   ["settings", "Settings"],
@@ -111,6 +113,9 @@ export function WorkspaceShell({ user }: { user: Session["user"] }) {
         </nav>
         <div key={active} className="min-w-0">
           {section === "overview" ? <WorkspaceOverview workspaceID={active} /> : null}
+          {section === "signals" ? (
+            <WorkspaceSignals key={active} workspaceID={active} userID={user.id} />
+          ) : null}
           {section === "repositories" ? <WorkspaceRepositories workspaceID={active} /> : null}
           {section === "members" ? <WorkspaceMembers workspaceID={active} /> : null}
           {section === "settings" ? <WorkspaceSettings workspaceID={active} /> : null}
