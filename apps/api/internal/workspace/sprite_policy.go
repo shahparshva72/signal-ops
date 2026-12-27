@@ -80,7 +80,10 @@ type networkPolicy struct {
 func networkFor(domains []string) networkPolicy {
 	var result networkPolicy
 	for _, d := range domains {
-		rule := networkRule{Domain: d, Action: "allow", Port: 443}
+		// Domain rules take no port: the API answers invalid_policy_rule_selector.
+		// They cover DNS, HTTP and HTTPS through the policy proxy. Every other
+		// port and protocol stays blocked because no address rule is sent.
+		rule := networkRule{Domain: d, Action: "allow"}
 		if !slices.Contains(result.Rules, rule) {
 			result.Rules = append(result.Rules, rule)
 		}

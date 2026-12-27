@@ -2,6 +2,8 @@ package workspace
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
@@ -76,5 +78,52 @@ func TestOperatorAllowList(t *testing.T) {
 	c.Hosts = []string{"other.example.org"}
 	if p.permits(c) != errMCPHost {
 		t.Fatal("unapproved host accepted")
+	}
+}
+
+// The stdio server gets its token and trust-store paths only. Nothing from the
+// API process environment is copied into the program.
+func TestProgramCarriesOnlyConnectorCredential(t *testing.T) {
+	t.Setenv("SPRITES_TOKEN", "sprites-canary")
+	t.Setenv("AUTH_ENCRYPTION_KEY", "key-canary")
+	t.Setenv("GITHUB_CLIENT_SECRET", "github-canary")
+	c := mcpConnection{Transport: "npm", Package: "@team/alerts@1.2.3"}
+	p, _ := c.resolve()
+	outer := string(mcpProgram(p, mcpSettings{Connection: &c, Token: "connector-canary"}, "list", false))
+	_, tail, _ := strings.Cut(outer, "b64decode('")
+	encoded, _, _ := strings.Cut(tail, "')")
+	inner, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := string(inner)
+	_, tail, _ = strings.Cut(code, "base64.b64decode('")
+	encoded, _, _ = strings.Cut(tail, "')")
+	payload, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var job struct {
+		Token  string
+		Config struct {
+			PassEnv []string `json:"pass_env"`
+		}
+	}
+	if json.Unmarshal(payload, &job) != nil || job.Token != "connector-canary" || len(job.Config.PassEnv) != 1 || job.Config.PassEnv[0] != "MCP_TOKEN" {
+		t.Fatalf("unexpected job: %+v", job)
+	}
+	for _, secret := range []string{"sprites-canary", "key-canary", "github-canary"} {
+		if strings.Contains(outer, secret) || strings.Contains(code, secret) || strings.Contains(string(payload), secret) {
+			t.Fatalf("%s leaked into the program", secret)
+		}
+	}
+	// Installing a pinned package behind the policy proxy needs the environment's CA.
+	for _, name := range []string{"SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS"} {
+		if !strings.Contains(code, "'"+name+"'") {
+			t.Fatalf("%s is not passed to the stdio server", name)
+		}
+	}
+	if !strings.Contains(code, "if k in os.environ") {
+		t.Fatal("trust variables must be optional: unrestricted environments do not set them")
 	}
 }
