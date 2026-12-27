@@ -19,3 +19,18 @@ func TestDecodeMemory(t *testing.T) {
 		}
 	}
 }
+
+func TestAnalysisModel(t *testing.T) {
+	for value, want := range map[string]string{"": "haiku", "sonnet": "sonnet", "opus[1m]": "opus[1m]", "claude-opus-4-5-20251101": "claude-opus-4-5-20251101"} {
+		t.Setenv("CLAUDE_CODE_MODEL", value)
+		if got, err := AnalysisModel(); err != nil || got != want {
+			t.Fatalf("%q: got %q, %v", value, got, err)
+		}
+	}
+	for _, value := range []string{"--dangerously-skip-permissions", "son net", "opus'", " "} {
+		t.Setenv("CLAUDE_CODE_MODEL", value)
+		if _, err := AnalysisModel(); err == nil {
+			t.Fatalf("%q accepted", value)
+		}
+	}
+}

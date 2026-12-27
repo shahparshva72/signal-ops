@@ -17,7 +17,7 @@ import (
 
 type analysisJob struct {
 	id, workspace, user, sha string
-	repo, installation      int64
+	repo, installation       int64
 }
 
 func (h *Handler) analysis(w http.ResponseWriter, r *http.Request) {

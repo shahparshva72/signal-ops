@@ -49,6 +49,9 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	if _, err := workspace.AnalysisModel(); err != nil {
+		return err
+	}
 	authentication := auth.New(config, pool)
 	workspaces := workspace.New(pool, authentication)
 	go workspaces.RunAnalyses(ctx)

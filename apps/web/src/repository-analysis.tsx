@@ -7,6 +7,7 @@ import { whenSignedIn, withSession } from "./auth-atoms.ts";
 import { resultProblem } from "./auth-messages.ts";
 import { mutateJson } from "./workspace-api.ts";
 import { ProblemNote, muted } from "./ui.tsx";
+import { orderedSections } from "./analysis-sections.ts";
 
 const Analysis = Schema.Struct({
   status: Schema.Literals(["idle", "queued", "running", "completed", "failed"]),
@@ -18,7 +19,9 @@ const Analysis = Schema.Struct({
 const Accepted = Schema.Struct({ id: Schema.String, commit_sha: Schema.String });
 
 const analysisFor = Atom.family((path: string) =>
-  Atom.make((get) => whenSignedIn<typeof Analysis.Type | null>(get, requestJson(Analysis, path), null)),
+  Atom.make((get) =>
+    whenSignedIn<typeof Analysis.Type | null>(get, requestJson(Analysis, path), null),
+  ),
 );
 const startFor = Atom.family((path: string) =>
   Atom.fn<void>()((_, { registry }) =>
@@ -62,7 +65,12 @@ function AnalysisPanel({ path, manager }: { path: string; manager: boolean }) {
     return (
       <div className="mt-2">
         {loadError ? <ProblemNote problem={loadError} /> : null}
-        <button type="button" className="button" disabled={result.waiting} onClick={() => refresh()}>
+        <button
+          type="button"
+          className="button"
+          disabled={result.waiting}
+          onClick={() => refresh()}
+        >
           {result.waiting ? "Loading…" : "Retry"}
         </button>
       </div>
@@ -93,7 +101,7 @@ function AnalysisPanel({ path, manager }: { path: string; manager: boolean }) {
         <>
           <h4 className="font-medium">Saved analysis · {data.memory_sha?.slice(0, 8)}</h4>
           <dl className="space-y-3">
-            {Object.entries(data.memory).map(([key, value]) => (
+            {orderedSections(data.memory).map(([key, value]) => (
               <div key={key}>
                 <dt className="font-medium capitalize">{key}</dt>
                 <dd className="break-words whitespace-pre-wrap">{value}</dd>

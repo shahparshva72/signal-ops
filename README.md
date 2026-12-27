@@ -399,7 +399,9 @@ go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 For a trusted personal deployment, give the GitHub App **Contents (read-only)**
 and approve the new permission on the installation. Set `SPRITES_TOKEN` and
 `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`) in the API environment.
-Keep both out of source control. Restrict login with `AUTH_ALLOWED_GITHUB_IDS`.
+Keep both out of source control. `CLAUDE_CODE_MODEL` optionally selects the
+model: any alias or full model name the Claude Code CLI accepts for that
+subscription (`haiku`, `sonnet`, `opus`, ...); it defaults to `haiku`. Restrict login with `AUTH_ALLOWED_GITHUB_IDS`.
 This integration uses the operator's credentials for all workspace managers.
 Leave it disabled on public deployments. It requires Python 3.9+ and Claude Code
 on the Sprite PATH. Rebuild the API and apply migration 4 before starting it.

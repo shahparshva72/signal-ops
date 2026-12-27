@@ -188,7 +188,11 @@ function ConnectedRepositoryRow({
           ) : null}
         </p>
         {repository.status === "active" && !pending ? (
-          <RepositoryAnalysis workspaceID={workspaceID} repositoryID={repository.id} manager={manager} />
+          <RepositoryAnalysis
+            workspaceID={workspaceID}
+            repositoryID={repository.id}
+            manager={manager}
+          />
         ) : null}
         {row?.status === "failed" ? (
           <ProblemNote problem={describeProblem(row.code)} className="mt-2" />

@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -23,6 +24,10 @@ var agentScript string
 var errAnalysis = errors.New("invalid sprite response")
 
 func analyzeSnapshot(ctx context.Context, archive []byte) (json.RawMessage, error) {
+	model, err := AnalysisModel()
+	if err != nil {
+		return nil, err
+	}
 	name := "signalops-" + hex.EncodeToString(randBytes())
 	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	call := func(ctx context.Context, method, path, mime string, body io.Reader) ([]byte, error) {
@@ -62,12 +67,29 @@ func analyzeSnapshot(ctx context.Context, archive []byte) (json.RawMessage, erro
 	_ = enc.Close()
 	script.WriteString("'), base64.b64decode('")
 	script.WriteString(base64.StdEncoding.EncodeToString([]byte(os.Getenv("CLAUDE_CODE_OAUTH_TOKEN"))))
+	script.WriteString("').decode(), base64.b64decode('")
+	script.WriteString(base64.StdEncoding.EncodeToString([]byte(model)))
 	script.WriteString("').decode())\n")
 	out, err := call(ctx, "POST", "/"+name+"/exec?cmd=python3&stdin=true", "application/octet-stream", &script)
 	if err != nil {
 		return nil, err
 	}
 	return decodeMemory(out)
+}
+
+var modelPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._\[\]-]{0,99}$`)
+
+// AnalysisModel is any alias or full model name the Claude Code CLI accepts for
+// the subscription behind CLAUDE_CODE_OAUTH_TOKEN, e.g. haiku, sonnet, opus.
+func AnalysisModel() (string, error) {
+	model := os.Getenv("CLAUDE_CODE_MODEL")
+	if model == "" {
+		return "haiku", nil
+	}
+	if !modelPattern.MatchString(model) {
+		return "", errors.New("CLAUDE_CODE_MODEL is not a valid model name")
+	}
+	return model, nil
 }
 
 func randBytes() []byte {
