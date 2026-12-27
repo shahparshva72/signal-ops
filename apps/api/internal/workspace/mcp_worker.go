@@ -18,6 +18,9 @@ import (
 
 var validTool = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,128}$`)
 
+// Standard trust-store variables that package managers and runtimes read.
+const trustVariables = `['SSL_CERT_FILE', 'REQUESTS_CA_BUNDLE', 'CURL_CA_BUNDLE', 'PIP_CERT', 'NODE_EXTRA_CA_CERTS']`
+
 type mcpRun struct{ id, ws, source, actor, action string }
 
 // Jobs are claimed atomically across API replicas. No transaction spans Sprite I/O.
@@ -227,6 +230,11 @@ func mcpProgram(p mcpProfile, s mcpSettings, tool string, discover bool) []byte 
 import base64
 job = json.loads(base64.b64decode('` + base64.StdEncoding.EncodeToString(payload) + `'))
 os.environ['MCP_TOKEN'] = job['token']
+# A network policy makes the host re-sign HTTPS with a per-environment CA and
+# points these variables at it. They hold file paths, not secrets. Without them
+# a stdio server cannot install its pinned package.
+if 'pass_env' in job['config']:
+    job['config']['pass_env'] += [k for k in ` + trustVariables + ` if k in os.environ]
 result = asyncio.run(asyncio.wait_for(collect(job['config'], discover=job['discover']), 120))
 print('MCP_RESULT:' + base64.b64encode(json.dumps(result).encode()).decode() + ':END')
 `

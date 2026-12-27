@@ -565,9 +565,18 @@ workspace's existing MCP binding. They are never returned to the browser. The
 Sprite must accept a network policy before the API sends the execution script.
 The API verifies the installed allow rules and final deny rule by reading them
 back before execution. It checks all DNS answers for public addresses before
-provisioning and again before execution. These checks cannot pin the addresses
-resolved inside Fly. The policy allows HTTPS to Python dependency registries, the npm registry for npm
-packages, and the configured endpoint or stdio hosts. Use only trusted packages,
+provisioning and again before execution. These checks run on the API host and
+cannot pin the addresses resolved inside Fly: treat them as an early refusal,
+not as isolation. Isolation comes from the Sprite policy, which Fly enforces on
+the host. It allows the Python dependency registries, the npm registry for npm
+packages, and the configured endpoint or stdio hosts, then denies everything
+else. Sprites domain rules take no port: an approved host is reachable over
+HTTP and HTTPS, and every other port, protocol and direct IP connection is
+refused. Fly resolves approved names itself and re-signs HTTPS with a CA unique
+to the Sprite, so the worker passes the standard trust-store variables to stdio
+servers. Fly does not document whether an approved name that resolves to a
+private address is refused on Sprites 2, so approve only hostnames whose DNS
+you trust. Use only trusted packages,
 servers and workspace managers. Managers can incur costs, choose destinations and
 run third-party code with the supplied connector credential.
 
@@ -593,4 +602,10 @@ After building the web app, run `python3 tools/check_connector_forms.py` with
 Python Playwright and Chromium installed. The browser test mocks the API.
 For a billable network check with `SPRITES_TOKEN` exported, run
 `SIGNALOPS_LIVE_POLICY=1 go test ./apps/api/internal/workspace -run '^TestLiveSpriteNetworkPolicy$' -count=1 -v`.
-This creates a temporary Sprite and requests deletion on exit.
+This creates a temporary Sprite and requests deletion on exit. It checks an
+approved host, an unapproved domain, unapproved ports, a direct IP connection
+and a redirect to an unapproved host. To install and call small pinned npm and
+Python reference servers under the same policy (two Sprites, canary token), run
+`SIGNALOPS_LIVE_MCP=1 go test ./apps/api/internal/workspace -run '^TestLiveMCPConnectors$' -count=1 -timeout=12m -v`.
+Run both after changing the policy shape or the worker program: the mocked
+tests cannot tell whether Fly accepts a rule.
