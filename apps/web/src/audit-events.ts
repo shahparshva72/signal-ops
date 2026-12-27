@@ -42,6 +42,12 @@ export const describeAuditEvent = (event: AuditEvent) => {
       return `${actor} connected a ${text(metadata.kind)} source`;
     case "source_removed":
       return `${actor} removed a ${text(metadata.kind)} source`;
+    case "investigation_settings_updated":
+      return actor + " updated investigation settings";
+    case "investigation_queued":
+      return actor + " queued an AI investigation";
+    case "investigation_completed":
+      return actor + " completed an AI investigation";
     case "signal_investigated":
       return `${actor} started a signal investigation`;
     case "repository_analysis_requested":

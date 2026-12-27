@@ -1,0 +1,90 @@
+import { Schema } from "effect";
+
+const Report = Schema.Struct({
+  evidence: Schema.Array(Schema.String),
+  hypothesis: Schema.String,
+  confidence: Schema.Literals(["low", "medium", "high"]),
+  steps: Schema.Array(Schema.String),
+  fix: Schema.String,
+  references: Schema.Array(Schema.Struct({ path: Schema.String, line: Schema.Number })),
+});
+export const InvestigationView = Schema.Struct({
+  available: Schema.Boolean,
+  used: Schema.Number,
+  head: Schema.String,
+  settings: Schema.Struct({
+    enabled: Schema.Boolean,
+    model: Schema.Literals(["haiku", "sonnet", "opus"]),
+    timeout: Schema.Number,
+    context_kib: Schema.Number,
+    daily: Schema.Number,
+    product: Schema.String,
+    instructions: Schema.String,
+  }),
+  history: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      created_at: Schema.String,
+      model: Schema.String,
+      commit_sha: Schema.String,
+      memory_sha: Schema.String,
+      status: Schema.Literals(["queued", "running", "failed", "completed"]),
+      failure: Schema.NullOr(Schema.String),
+      report: Schema.NullOr(Report),
+    }),
+  ),
+});
+export type View = typeof InvestigationView.Type;
+/** Every failure code the worker can store, with what the user can do about it. */
+export const failures: Record<string, string> = {
+  interrupted: "The worker was interrupted or the job expired.",
+  timeout: "Time limit reached. Increase the timeout or reduce context.",
+  settings_changed: "Settings changed. Review them before retrying.",
+  access_revoked: "Workspace or repository access changed.",
+  github_access: "Could not confirm GitHub access.",
+  snapshot_failed: "Could not read the pinned source archive.",
+  context_limit: "Increase the context limit or shorten the instructions.",
+  invalid_report: "The response had an invalid format or unsupported source reference.",
+  agent_failed: "The Sprite could not be created or did not respond. Retry shortly.",
+  claude_auth:
+    "Claude rejected the server's subscription token. Run claude setup-token and update CLAUDE_CODE_OAUTH_TOKEN.",
+  claude_limit: "The Claude subscription usage limit was reached. Retry later.",
+  claude_unavailable: "Claude Code is not installed on the Sprite image.",
+  claude_failed: "Claude Code exited with an error. Retry, or try another model.",
+  save_failed: "Could not save the report. Check your permissions.",
+};
+
+export function runState(view: View) {
+  const last = view.history[0];
+  const pending = last?.status === "queued" || last?.status === "running";
+  const reason = !view.available
+    ? "The server needs Sprites and Claude credentials."
+    : !view.settings.enabled
+      ? "Enable AI for this repository in settings."
+      : pending
+        ? "Investigation " + last.status + "…"
+        : view.used >= view.settings.daily
+          ? "Daily budget reached. Resets at midnight UTC."
+          : null;
+  return {
+    pending,
+    reason,
+    label:
+      last?.status === "failed"
+        ? "Retry investigation"
+        : last
+          ? "Investigate again"
+          : "Run investigation",
+  };
+}
+export function settingsInput(form: FormData) {
+  return {
+    enabled: form.has("enabled"),
+    model: form.get("model"),
+    daily: Number(form.get("daily")),
+    timeout: Number(form.get("timeout")),
+    context_kib: Number(form.get("context_kib")),
+    product: form.get("product"),
+    instructions: form.get("instructions"),
+  };
+}

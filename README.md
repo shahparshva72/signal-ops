@@ -88,8 +88,8 @@ variables; they do not load `.env` automatically. Compose reads `.env` itself.
 
 ## Migrations
 
-Create sequential pairs such as `000008_add_projects.up.sql` and
-`000008_add_projects.down.sql` in `apps/api/migrations`. SQL is embedded at build
+Create sequential pairs such as `000009_add_projects.up.sql` and
+`000009_add_projects.down.sql` in `apps/api/migrations`. SQL is embedded at build
 time, so rebuild containers after adding a migration.
 
 ```sh
@@ -428,7 +428,7 @@ back drops all analysis jobs and summaries.
 
 ## Signals and connectors
 
-Apply migrations through version 7 and restart the API. Connect a GitHub repository. In **Integrations → Add integration**, choose a provider, select the project and repository, and enter a
+Apply migrations through version 8 and restart the API. Connect a GitHub repository. In **Integrations → Add integration**, choose a provider, select the project and repository, and enter a
 unique secret. Owners and admins manage connections. All workspace members can read
 the latest 100 grouped signals across active repositories. Titles may contain private
 data. Redact upstream and send only what the whole workspace can see.
@@ -508,7 +508,7 @@ Test with `uv run --with mcp==1.30.0 tools/test_mcp_bridge.py`.
 
 ### Manual investigation
 
-Run repository analysis first. **Investigate with saved analysis** verifies
+Run repository analysis first. **View saved context** verifies
 current GitHub access and records the user, timestamp and latest successful
 analysis ID. The UI highlights matching words and warns if HEAD moved. Only the
 requesting manager receives repository context. This action uses no model
@@ -519,9 +519,62 @@ To add another native provider, register verification and decoding functions in
 the payload contract. The API owns tenant routing, validation, atomic receipt
 deduplication and grouping for every provider.
 
+### AI investigation
+
+For trusted deployments only, use the same GitHub App, Sprites and Claude credentials
+as repository intelligence. Restrict logins to trusted users. The operator's subscription
+pays for all managers' calls. Apply migration 8, restart the API, analyze the linked
+repository and ingest a signal. Open **Signals → AI investigation → Investigation settings**.
+Enable the linked repository, save, then choose **Run investigation**.
+
+- Each repository starts disabled. Choose Haiku (default), Sonnet or Opus, set a
+  30–600 second timeout and a 16–128 KiB serialized prompt limit, and optionally add
+  product context and instructions (4,000 UTF-8 bytes each). The defaults are
+  180 seconds and 64 KiB. Authorized managers share encrypted settings.
+- The workspace budget defaults to ten submissions per UTC day, adjustable from
+  1 to 100 across its repositories. Retries and failures count. Duplicate clicks
+  share an active job. This controls submissions, not provider spend.
+- Each run pins GitHub HEAD and the latest successful memory for that installation.
+  The worker combines the group's normalized fields, up to eight nearby groups
+  from that repository within 24 hours, sampled memory and up to 24 ranked source
+  prefixes (5,000 bytes each). Context can be shortened to fit. File filtering
+  cannot guarantee removal of secrets. Only use data you can share with Fly and Claude.
+- The Sprite runs Claude with tools disabled. It receives a bounded prompt and
+  the Claude credential. It receives no repository archive or connector tokens.
+  Suggested steps are untested. Excerpts are sent with numbered lines, and a
+  report is rejected unless every citation names a nonblank line that was sent.
+  A valid line reference does not establish causality, and the model can still
+  overstate its confidence.
+- A failed run stores a fixed code, never provider output: `claude_auth` (the
+  subscription token was rejected; run `claude setup-token` again),
+  `claude_limit` (subscription usage limit), `claude_unavailable` (no Claude
+  Code on the Sprite image), `claude_failed`, `agent_failed` (the Sprite could
+  not be created or reached), `timeout`, `invalid_report`, `snapshot_failed`,
+  `github_access`, `access_revoked`, `settings_changed`, `context_limit`,
+  `save_failed` and `interrupted`. Every failed run counts toward the daily
+  budget and can be retried.
+- Managers with current GitHub access can see their own ten latest runs per signal.
+  Reports persist in PostgreSQL until their signal or analysis is deleted.
+  Saving settings invalidates outstanding results for that repository. An already
+  running provider call may still incur costs. Jobs queued over 30 minutes or
+  running over 12 minutes are marked interrupted. Retry manually.
+- `GET`, `PUT` and `POST` on `/api/workspaces/{workspaceID}/signals/{signalID}/investigations`
+  read the view, update settings and enqueue a job respectively. Investigation
+  requires an explicit request. Automated triggers and ticket publication are future work.
+
+Run `go test -race ./apps/api/internal/workspace -run 'TestInvestigation|TestDiagnos|TestSample|TestPrompt' -count=1 -v`
+with `AUTH_TEST_DATABASE_URL` for the mocked worker regressions: failure codes,
+budgets, concurrent admission, revalidation before saving, context selection
+and the Sprite program run against a stand-in Claude CLI (needs `python3`).
+`TestInvestigationTimeout` waits for the 30 second minimum; pass `-short` to skip it. For one billable
+Haiku run against synthetic data, also export `SPRITES_TOKEN` and `CLAUDE_CODE_OAUTH_TOKEN`
+and run `SIGNALOPS_LIVE_INVESTIGATION=1 go test ./apps/api/internal/workspace -run '^TestLiveSignalInvestigation$' -count=1 -timeout=5m -v`.
+Confirm the individual test passed rather than skipped. Rolling back migration 8
+deletes investigation settings, budgets and reports.
+
 ### Managed MCP on Fly Sprites
 
-Rebuild the API and apply migrations through version 7. Set `SPRITES_TOKEN` and
+Rebuild the API and apply migrations through version 8. Set `SPRITES_TOKEN` and
 `MCP_OPERATOR_GITHUB_ID` (the deployment operator's numeric GitHub user ID)
 and restart. That user must also be a workspace owner or admin. Under
 **Integrations → Deployment-wide MCP policy**, approve exact trusted hostnames

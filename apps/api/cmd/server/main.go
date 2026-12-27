@@ -39,7 +39,7 @@ func run() error {
 		ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		defer cancel()
 		var version int
-		return pool.QueryRow(ctx, "SELECT version FROM schema_migrations WHERE version >= 7 AND NOT dirty").Scan(&version)
+		return pool.QueryRow(ctx, "SELECT version FROM schema_migrations WHERE version >= 8 AND NOT dirty").Scan(&version)
 	}
 	addr := os.Getenv("HTTP_ADDR")
 	if addr == "" {
@@ -56,6 +56,7 @@ func run() error {
 	workspaces := workspace.New(pool, authentication)
 	go workspaces.RunMCP(ctx)
 	go workspaces.RunAnalyses(ctx)
+	go workspaces.RunInvestigations(ctx)
 	go func() {
 		ticker := time.NewTicker(15 * time.Minute)
 		defer ticker.Stop()
