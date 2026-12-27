@@ -56,7 +56,7 @@ def normalize(data, config):
     return events
 
 
-async def collect(config):
+async def collect(config, *, discover=False):
     async with AsyncExitStack() as stack:
         if "url" in config:
             headers = {}
@@ -79,6 +79,16 @@ async def collect(config):
             streams = await stack.enter_async_context(stdio_client(server))
         session = await stack.enter_async_context(ClientSession(streams[0], streams[1]))
         await session.initialize()
+        if discover:
+            names = []
+            cursor = None
+            for _ in range(10):
+                page = await session.list_tools(cursor=cursor)
+                names.extend(tool.name for tool in page.tools)
+                cursor = page.nextCursor
+                if not cursor:
+                    return names
+            raise ValueError("tool catalog exceeds ten pages")
         result = await session.call_tool(config["tool"], config.get("arguments", {}))
         if result.isError:
             raise RuntimeError("tool failed")

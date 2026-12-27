@@ -38,6 +38,7 @@ server.run(transport="stdio")
                 cfg = {"command": sys.executable, "args": [str(path)], "tool": "alerts"}
                 if "PYTHONPATH" in os.environ:
                     cfg["pass_env"] = ["PYTHONPATH"]
+                self.assertEqual(asyncio.run(collect(cfg, discover=True)), ["alerts"])
                 self.assertEqual(asyncio.run(collect(cfg)), [{"id": "test", "title": "CPU spike"}])
 
 

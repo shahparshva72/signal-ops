@@ -3,6 +3,7 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY apps/api ./apps/api
+COPY tools/embed.go tools/mcp_bridge.py ./tools/
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/server ./apps/api/cmd/server && \
     CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/migrate ./apps/api/cmd/migrate
 

@@ -88,8 +88,8 @@ variables; they do not load `.env` automatically. Compose reads `.env` itself.
 
 ## Migrations
 
-Create sequential pairs such as `000006_add_projects.up.sql` and
-`000006_add_projects.down.sql` in `apps/api/migrations`. SQL is embedded at build
+Create sequential pairs such as `000007_add_projects.up.sql` and
+`000007_add_projects.down.sql` in `apps/api/migrations`. SQL is embedded at build
 time, so rebuild containers after adding a migration.
 
 ```sh
@@ -428,7 +428,7 @@ back drops all analysis jobs and summaries.
 
 ## Signals and connectors
 
-Apply migration 5 and restart the API. Connect a GitHub repository. In **Signals →
+Apply migrations through version 6 and restart the API. Connect a GitHub repository. In **Signals →
 Manage sources**, choose a provider, select the project and repository, and enter a
 unique secret. Owners and admins manage connections. All workspace members can read
 the latest 100 grouped signals across active repositories. Titles may contain private
@@ -519,3 +519,48 @@ To add another native provider, register verification and decoding functions in
 `apps/api/internal/signals`, add a provider option to the Signals form and test
 the payload contract. The API owns tenant routing, validation, atomic receipt
 deduplication and grouping for every provider.
+
+### Managed MCP on Fly Sprites
+
+To run without a local scheduler, rebuild the API and apply migration 6.
+Set `SPRITES_TOKEN` and define `MCP_PROFILES` as a JSON object in the API
+environment. Example for Compose's .env file (replace the example server):
+
+```dotenv
+MCP_PROFILES='{"monitoring":{"url":"https://mcp.example.org/mcp","tools":["list_errors"]}}'
+```
+
+For a trusted stdio tool, replace `url` with `"command":"uvx","args":["your-reviewed-server==1.0.0"]`.
+The executable must work on a fresh Sprite. Credentials belong in the dashboard,
+never in profile URLs or arguments. Only the operator can define a profile.
+Use reviewed read-only tools with tightly scoped service credentials. Managers
+control tool arguments and can initiate billable runs. All enabled profiles
+are available to every workspace. Keep settings consistent across replicas.
+Changing a profile invalidates prior connections to it until rediscovery.
+
+1. In **Signals → Manage sources**, create an MCP tool bridge source mapped to
+   a repository. Use a separate random source secret for its webhook endpoint.
+2. Open **Manage in Sprites**. Select the profile, optionally enter the MCP
+   bearer token and click **Test connection and discover tools**. For stdio the
+   token is available as `MCP_TOKEN`. Reconnecting clears the selected tool and
+   schedule. Only allowed tools returned by the server are selectable.
+3. Choose a tool, supply a JSON arguments object, optional result list path and
+   field mapping such as `{"id":"uuid","title":"message","severity":"level"}`.
+   Keep the frequency manual until you verify **Run now**. Saving settings
+   replaces all mappings and arguments. Stored settings are encrypted and
+   their contents are never returned by the management endpoint.
+4. Set an interval of 15 minutes, one hour, six hours or one day. The API must
+   stay online. Pause prevents future scheduling. Queued and active runs can
+   still finish. One run per source can be active. Missed ticks are coalesced.
+   Removing the source deletes settings, history and signals.
+
+Each discovery or collection starts a disposable Sprite with Python 3 and
+`uv`, runs the shared MCP client and requests deletion on exit. Only the
+connector's token goes into the execution script. The API receives normalized
+records over stdout, validates them and applies the existing deduplication rules.
+No public callback, Claude token or model call is required. Server-side limits
+include ten discovery pages, 100 records, 512 KiB of results and a five-minute
+execution timeout. The dashboard shows ten recent runs and safe failure codes.
+Records count includes retries. Check the Sprites dashboard for orphaned
+instances after crashes or cleanup warnings. Rolling back migration 6 removes
+managed schedules and history but preserves source webhooks and existing signals.
