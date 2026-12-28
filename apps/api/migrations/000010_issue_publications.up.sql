@@ -10,3 +10,7 @@ CREATE TABLE issue_publications (
     url text,
     PRIMARY KEY(workspace_id, repository_id, subject, provider, destination)
 );
+
+-- Deleting a workspace removes its incidents before the cascade reaches their
+-- signals. Check the reference at commit, once both are gone.
+ALTER TABLE signals ALTER CONSTRAINT signals_workspace_id_incident_id_fkey DEFERRABLE INITIALLY DEFERRED;

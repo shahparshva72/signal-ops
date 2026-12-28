@@ -148,7 +148,16 @@ func (h *Handler) investigations(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		result = map[string]any{"settings": p, "used": used, "available": investigationEnabled(), "history": history, "head": j.sha}
+		// Show what already went out for this signal or incident. Only the
+		// publisher gets the link back, as when publishing again.
+		var issues json.RawMessage
+		err = tx.QueryRow(ctx, `SELECT coalesce(jsonb_agg(jsonb_build_object('provider',provider,'destination',destination,
+ 'url',CASE WHEN requested_by=$3 THEN url END,'pending',url IS NULL) ORDER BY created_at),'[]')
+ FROM issue_publications WHERE workspace_id=$1 AND repository_id=$4 AND subject=coalesce(nullif($5,'')::uuid,$2)`, j.workspace, id, j.user, j.repo, group).Scan(&issues)
+		if err != nil {
+			return err
+		}
+		result = map[string]any{"settings": p, "used": used, "available": investigationEnabled(), "history": history, "head": j.sha, "issues": issues}
 		return nil
 	})
 	if err != nil {

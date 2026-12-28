@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -150,14 +151,20 @@ func (h *Handler) publishIssue(w http.ResponseWriter, r *http.Request) {
 		if _, err := tx.Exec(cleanup, "SELECT id FROM workspaces WHERE id=$1 FOR UPDATE", j.workspace); err != nil {
 			return err
 		}
+		// A merge may have moved the reservation to another incident, and removing
+		// the source deletes the report, so match the run before the old subject.
+		const mine = ` WHERE workspace_id=$1 AND repository_id=$2 AND provider=$4 AND destination=$5 AND url IS NULL
+ AND (investigation_id=$6 OR (investigation_id IS NULL AND subject=$3))`
 		action := "issue_published"
-		query := `UPDATE issue_publications SET url=$7 WHERE workspace_id=$1 AND repository_id=$2 AND subject=$3 AND provider=$4 AND destination=$5 AND investigation_id=$6`
+		query := `UPDATE issue_publications SET url=$7` + mine
 		params := append(args, run)
+		metadata := map[string]any{"provider": input.Provider, "run": run}
 		if rejected {
 			action = "issue_rejected"
-			query = `DELETE FROM issue_publications WHERE workspace_id=$1 AND repository_id=$2 AND subject=$3 AND provider=$4 AND destination=$5 AND investigation_id=$6`
+			query = `DELETE FROM issue_publications` + mine
 		} else {
 			params = append(params, link)
+			metadata["url"] = link
 		}
 		tag, err := tx.Exec(cleanup, query, params...)
 		if err != nil {
@@ -166,15 +173,17 @@ func (h *Handler) publishIssue(w http.ResponseWriter, r *http.Request) {
 		if tag.RowsAffected() != 1 {
 			return pgx.ErrNoRows
 		}
-		return auditEvent(cleanup, tx, j.workspace, j.user, action, map[string]any{"provider": input.Provider, "run": run})
+		return auditEvent(cleanup, tx, j.workspace, j.user, action, metadata)
 	})
-	if err != nil {
-		respond.Error(w, 502, "issue_uncertain")
-		return
-	}
 	if rejected {
+		// A failed cleanup leaves the reservation; the next attempt reports it.
 		respond.Error(w, 422, "issue_rejected")
 		return
+	}
+	if err != nil {
+		// The ticket exists. Hand over its link even though it could not be saved;
+		// the reservation stays and keeps blocking another create.
+		slog.Error("published issue was not recorded", "workspace", j.workspace, "run", run, "provider", input.Provider)
 	}
 	respond.JSON(w, 201, map[string]string{"url": link})
 }
@@ -204,14 +213,19 @@ func (in issueRequest) create(ctx context.Context, client *http.Client, base, to
 		return "", false
 	}
 	defer res.Body.Close()
-	switch res.StatusCode {
-	case 400, 401, 403, 404, 422, 429:
+	// The provider refused the request, for example 410 when a repository has
+	// issues disabled. 408 may follow a request that was already processed.
+	if res.StatusCode/100 == 4 && res.StatusCode != http.StatusRequestTimeout {
 		return "", true
 	}
 	var result struct {
 		Number int
-		Errors []json.RawMessage
-		Data   struct {
+		Errors []struct {
+			Extensions struct {
+				UserError bool `json:"userError"`
+			}
+		}
+		Data struct {
 			IssueCreate struct {
 				Success bool
 				Issue   struct{ URL string }
@@ -230,6 +244,59 @@ func (in issueRequest) create(ctx context.Context, client *http.Client, base, to
 		if issue.Success && len(result.Errors) == 0 && err == nil && u.Scheme == "https" && u.Host == "linear.app" && u.User == nil && strings.Contains(u.Path, "/issue/") {
 			return u.String(), false
 		}
+		// Linear reports caller mistakes, such as an unknown team, with HTTP 200,
+		// no data and errors marked userError. Nothing was created.
+		refused := len(result.Errors) > 0 && !issue.Success && issue.Issue.URL == ""
+		for _, e := range result.Errors {
+			refused = refused && e.Extensions.UserError
+		}
+		return "", refused
 	}
 	return "", false
+}
+
+// A lost response leaves a reservation without a link. After checking the
+// tracker, a manager with a report for the same subject may clear it. A request
+// still in flight is too recent to clear.
+func (h *Handler) releaseIssue(w http.ResponseWriter, r *http.Request) {
+	m := currentMembership(r)
+	if err := require(m, permManageRepositories); err != nil {
+		h.writeError(w, err)
+		return
+	}
+	var input struct {
+		Provider    string `json:"provider"`
+		Destination string `json:"destination"`
+		Confirmed   bool   `json:"confirmed"`
+	}
+	if !decodeBody(w, r, &input) {
+		return
+	}
+	run := chi.URLParam(r, "runID")
+	if !uuidPattern.MatchString(run) || !input.Confirmed || input.Provider != "github" && input.Provider != "linear" || len(input.Destination) > 200 {
+		respond.Error(w, 400, "issue_invalid")
+		return
+	}
+	ctx := r.Context()
+	err := pgx.BeginFunc(ctx, h.service.store.db, func(tx pgx.Tx) error {
+		if _, err := lockAndAuthorize(ctx, tx, m.WorkspaceID, m.UserID, permManageRepositories); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `DELETE FROM issue_publications p USING investigations i JOIN repository_analyses a ON a.id=i.analysis_id AND a.workspace_id=i.workspace_id
+ WHERE i.workspace_id=$1 AND i.id=$2 AND i.requested_by=$3 AND i.status='completed'
+ AND p.workspace_id=i.workspace_id AND p.repository_id=a.github_repository_id AND p.subject=coalesce(i.incident_id,i.signal_id)
+ AND p.provider=$4 AND p.destination=$5 AND p.url IS NULL AND p.created_at < now() - interval '2 minutes'`, m.WorkspaceID, run, m.UserID, input.Provider, input.Destination)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 1 {
+			return &Error{409, "issue_not_pending"}
+		}
+		return auditEvent(ctx, tx, m.WorkspaceID, m.UserID, "issue_released", map[string]any{"provider": input.Provider, "run": run})
+	})
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	respond.JSON(w, 200, map[string]string{"id": run})
 }
