@@ -11,7 +11,12 @@ import {
   type View,
 } from "./investigation.ts";
 import { resultProblem } from "./auth-messages.ts";
-import { field, formatTime, muted, ProblemNote } from "./ui.tsx";
+import { Disclosure, formatTime, muted, ProblemNote } from "./ui.tsx";
+import { Button } from "./components/ui/button.tsx";
+import { Checkbox } from "./components/ui/checkbox.tsx";
+import { Input } from "./components/ui/input.tsx";
+import { NativeSelect } from "./components/ui/native-select.tsx";
+import { Textarea } from "./components/ui/textarea.tsx";
 
 function Report({ run, repo, head }: { run: View["history"][number]; repo: string; head: string }) {
   const report = run.report;
@@ -144,17 +149,21 @@ function MemoryForm({
 }) {
   const [mode, setMode] = useState(saved);
   return (
-    <details className="rounded border border-emerald-950/20 p-3">
-      <summary className="cursor-pointer font-medium">
-        My incident memory ·{" "}
-        {saved === "sprites"
-          ? "Pinecone via Sprites"
-          : saved === "pinecone"
-            ? "Pinecone"
-            : saved === "local"
-              ? "Local"
-              : "Off"}
-      </summary>
+    <Disclosure
+      compact
+      title={
+        <>
+          My incident memory ·{" "}
+          {saved === "sprites"
+            ? "Pinecone via Sprites"
+            : saved === "pinecone"
+              ? "Pinecone"
+              : saved === "local"
+                ? "Local"
+                : "Off"}
+        </>
+      }
+    >
       <form
         className="grid gap-3 pt-4"
         onSubmit={(e) => {
@@ -170,17 +179,12 @@ function MemoryForm({
         </p>
         <label className="grid gap-1">
           Previous reports
-          <select
-            className={field}
-            name="mode"
-            value={mode}
-            onChange={(e) => setMode(e.target.value)}
-          >
+          <NativeSelect name="mode" value={mode} onChange={(e) => setMode(e.target.value)}>
             <option value="off">Off</option>
             <option value="local">Local · shared title words</option>
             <option value="sprites">Pinecone via Fly Sprites</option>
             <option value="pinecone">Pinecone direct</option>
-          </select>
+          </NativeSelect>
         </label>
         {mode === "sprites" ? (
           <>
@@ -191,11 +195,10 @@ function MemoryForm({
             <code className="break-all">{prefix}</code>
             <label className="grid gap-1">
               Pinecone gateway URL
-              <input
+              <Input
                 type="url"
                 name="gateway"
                 required
-                className={field}
                 placeholder="http://sprite.internal/v1/gateway/pinecone/…"
               />
             </label>
@@ -215,8 +218,7 @@ function MemoryForm({
             </p>
             <label className="grid gap-1">
               Pinecone API key
-              <input
-                className={field}
+              <Input
                 name="key"
                 type="password"
                 autoComplete="new-password"
@@ -227,11 +229,11 @@ function MemoryForm({
             </label>
           </>
         ) : null}
-        <button disabled={busy} className="button justify-self-start">
+        <Button disabled={busy} className="justify-self-start">
           Save my memory preferences
-        </button>
+        </Button>
       </form>
-    </details>
+    </Disclosure>
   );
 }
 
@@ -253,13 +255,20 @@ export function InvestigationPanel({ scope, repo }: { scope: string; repo: strin
   return (
     <section
       aria-label="AI investigation"
-      className="space-y-4 rounded-lg border border-emerald-950/20 bg-white/50 p-4"
+      className="space-y-4 rounded-lg border border-border bg-card/50 p-4"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h4 className="font-semibold">AI investigation · {repo}</h4>
-        <button type="button" className="underline" disabled={busy} onClick={refresh}>
+        <Button
+          type="button"
+          variant="link"
+          size="sm"
+          className="h-auto px-0"
+          disabled={busy}
+          onClick={refresh}
+        >
           Refresh history
-        </button>
+        </Button>
       </div>
       {problem ? <ProblemNote problem={problem} /> : null}
       {!data && view.waiting ? <p role="status">Checking GitHub access…</p> : null}
@@ -273,7 +282,7 @@ export function InvestigationPanel({ scope, repo }: { scope: string; repo: strin
           {data.monitoring ? (
             <section
               aria-label="Monitoring status"
-              className="space-y-1 rounded border border-emerald-950/20 p-3 text-sm break-words"
+              className="space-y-1 rounded border border-border p-3 text-sm break-words"
             >
               <h5 className="font-semibold">
                 {monitoringStatus(data)} ·{" "}
@@ -301,8 +310,7 @@ export function InvestigationPanel({ scope, repo }: { scope: string; repo: strin
             busy={busy}
             save={(body) => action({ method: "PUT", body })}
           />
-          <details open={!p.enabled} className="rounded border border-emerald-950/20 p-3">
-            <summary className="cursor-pointer font-medium">Investigation settings</summary>
+          <Disclosure open={!p.enabled} title="Investigation settings">
             <form
               key={JSON.stringify(p)}
               className="grid gap-3 pt-4"
@@ -312,8 +320,7 @@ export function InvestigationPanel({ scope, repo }: { scope: string; repo: strin
               }}
             >
               <label>
-                <input type="checkbox" name="enabled" defaultChecked={p.enabled} /> Enable AI for{" "}
-                {repo}
+                <Checkbox name="enabled" defaultChecked={p.enabled} /> Enable AI for {repo}
               </label>
               <fieldset className="min-w-0 space-y-2 rounded border p-3">
                 <legend>Exa search via Fly Sprites · optional</legend>
@@ -324,8 +331,7 @@ export function InvestigationPanel({ scope, repo }: { scope: string; repo: strin
                 <code className="break-all">{data.exa_prefix}</code>
                 <label className="grid gap-1">
                   Fly Exa gateway URL
-                  <input
-                    className={field}
+                  <Input
                     name="exa_gateway"
                     type="url"
                     defaultValue={p.exa_gateway}
@@ -334,8 +340,7 @@ export function InvestigationPanel({ scope, repo }: { scope: string; repo: strin
                 </label>
                 <label className="grid gap-1">
                   Public search query
-                  <input
-                    className={field}
+                  <Input
                     name="exa_query"
                     defaultValue={p.exa_query}
                     maxLength={240}
@@ -349,11 +354,11 @@ export function InvestigationPanel({ scope, repo }: { scope: string; repo: strin
               </fieldset>
               <label className="grid gap-1">
                 Always-on investigations
-                <select name="watch" defaultValue={p.watch} className={field}>
+                <NativeSelect name="watch" defaultValue={p.watch}>
                   <option value="">Off · manual only</option>
                   <option value="critical">Critical incidents</option>
                   <option value="error">Error and critical incidents</option>
-                </select>
+                </NativeSelect>
               </label>
               <p className={muted}>
                 With AI enabled, saving starts monitoring new open incidents under your GitHub
@@ -363,18 +368,17 @@ export function InvestigationPanel({ scope, repo }: { scope: string; repo: strin
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="grid gap-1">
                   Model
-                  <select name="model" className={field} defaultValue={p.model}>
+                  <NativeSelect name="model" defaultValue={p.model}>
                     {["haiku", "sonnet", "opus"].map((m) => (
                       <option key={m} value={m}>
                         {m}
                       </option>
                     ))}
-                  </select>
+                  </NativeSelect>
                 </label>
                 <label className="grid gap-1">
                   Workspace runs per UTC day
-                  <input
-                    className={field}
+                  <Input
                     name="daily"
                     required
                     type="number"
@@ -385,8 +389,7 @@ export function InvestigationPanel({ scope, repo }: { scope: string; repo: strin
                 </label>
                 <label className="grid gap-1">
                   Timeout (seconds)
-                  <input
-                    className={field}
+                  <Input
                     name="timeout"
                     required
                     type="number"
@@ -397,8 +400,7 @@ export function InvestigationPanel({ scope, repo }: { scope: string; repo: strin
                 </label>
                 <label className="grid gap-1">
                   Prompt limit (KiB)
-                  <input
-                    className={field}
+                  <Input
                     name="context_kib"
                     required
                     type="number"
@@ -410,40 +412,29 @@ export function InvestigationPanel({ scope, repo }: { scope: string; repo: strin
               </div>
               <label className="grid gap-1">
                 Product context
-                <textarea
-                  className={field}
-                  name="product"
-                  maxLength={4000}
-                  defaultValue={p.product}
-                />
+                <Textarea name="product" maxLength={4000} defaultValue={p.product} />
               </label>
               <label className="grid gap-1">
                 Investigation instructions
-                <textarea
-                  className={field}
-                  name="instructions"
-                  maxLength={4000}
-                  defaultValue={p.instructions}
-                />
+                <Textarea name="instructions" maxLength={4000} defaultValue={p.instructions} />
               </label>
               <p className={muted}>
                 Shared with authorized repository managers. Omit secrets. Saving changes invalidates
                 outstanding investigations for this repository.
               </p>
-              <button className="button justify-self-start" disabled={busy}>
+              <Button className="justify-self-start" disabled={busy}>
                 Save investigation settings
-              </button>
+              </Button>
             </form>
-          </details>
+          </Disclosure>
           <div className="flex flex-wrap items-center gap-3">
-            <button
+            <Button
               type="button"
-              className="button"
               disabled={busy || !!state.reason}
               onClick={() => action({ method: "POST" })}
             >
               {state.label}
-            </button>
+            </Button>
             <span className={muted}>
               {p.watch ? "Always on · " : ""}
               {p.model} · {data.used} of {p.daily} workspace runs today
@@ -452,20 +443,17 @@ export function InvestigationPanel({ scope, repo }: { scope: string; repo: strin
           {state.reason ? <p role="status">{state.reason}</p> : null}
           {data.history.length ? <h4 className="font-semibold">Your recent runs</h4> : null}
           {data.history.map((run, i) => (
-            <details
+            <Disclosure
               key={run.id}
               open={i === 0}
-              className="space-y-3 border-t border-emerald-950/20 pt-3"
+              title={`${run.automatic ? "Automatic" : "Manual"} · ${run.status} · ${run.model} · ${formatTime(run.created_at)}`}
+              contentClassName="space-y-3"
             >
-              <summary className="cursor-pointer">
-                {run.automatic ? "Automatic" : "Manual"} · {run.status} · {run.model} ·{" "}
-                {formatTime(run.created_at)}
-              </summary>
               <Report run={run} repo={repo} head={data.head} />
               {run.report ? (
                 <IssueEditor scope={scope} repo={repo} run={run} issues={data.issues} />
               ) : null}
-            </details>
+            </Disclosure>
           ))}
         </>
       ) : null}

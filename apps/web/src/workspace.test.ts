@@ -16,6 +16,7 @@ import {
   memberRowsFor,
   mutateRepositoryAtom,
   repositoryRowsFor,
+  refreshWorkspaceAuditAtom,
   selectedInstallationAtom,
   selectedWorkspaceAtom,
   switchWorkspaceAtom,
@@ -548,6 +549,37 @@ test("overlapping member role changes both settle independently", async (t) => {
   await settle(10);
   assert.equal(registry.get(memberRowsFor("a")).has("one"), false);
   assert.equal(registry.get(memberRowsFor("a")).has("two"), false);
+});
+
+test("retrying an audit failure refetches its source without refreshing another workspace", async (t) => {
+  let available = false;
+  const requests = { a: 0, b: 0 };
+  mockFetch(t, (path) => {
+    const found = signedIn(path);
+    if (found) return found;
+    if (path === "/api/workspaces/a/audit-events?limit=20") {
+      requests.a++;
+      return available
+        ? Response.json({ events: [], next_cursor: null })
+        : Response.json({ error: "unavailable" }, { status: 503 });
+    }
+    if (path === "/api/workspaces/b/audit-events?limit=20") {
+      requests.b++;
+      return Response.json({ events: [], next_cursor: null });
+    }
+    throw new Error(`unexpected request ${path}`);
+  });
+  const registry = AtomRegistry.make();
+  t.after(() => registry.dispose());
+  registry.mount(workspaceAuditFor("a"));
+  registry.mount(workspaceAuditFor("b"));
+  await settle();
+  assert.equal(registry.get(workspaceAuditFor("a"))._tag, "Failure");
+  available = true;
+  registry.set(refreshWorkspaceAuditAtom, { workspaceID: "a" });
+  await settle();
+  assert.equal(registry.get(workspaceAuditFor("a"))._tag, "Success");
+  assert.deepEqual(requests, { a: 2, b: 1 });
 });
 
 test("audit load more appends the next page", async (t) => {

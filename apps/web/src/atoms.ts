@@ -5,6 +5,11 @@ import { whenSignedIn, withSession } from "./auth-atoms.ts";
 import { fetchStatus, requestJson, type Status } from "./api.ts";
 import { mutateJson } from "./workspace-api.ts";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
+import { readTheme, type Theme } from "./theme.ts";
+
+export const themeAtom = Atom.make<Theme>(
+  readTheme(() => (typeof window === "undefined" ? undefined : window.localStorage)),
+).pipe(Atom.keepAlive);
 
 export const statusAtom = Atom.make(() => fetchStatus);
 

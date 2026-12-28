@@ -1,5 +1,8 @@
 import { useState } from "react";
-import { field, muted } from "./ui.tsx";
+import { muted } from "./ui.tsx";
+import { Input } from "./components/ui/input.tsx";
+import { NativeSelect } from "./components/ui/native-select.tsx";
+import { Textarea } from "./components/ui/textarea.tsx";
 
 export function connectionInput(form: FormData) {
   const text = (key: string) => String(form.get(key) ?? "").trim();
@@ -25,9 +28,9 @@ export function ConnectionFields({ profiles = [] }: { profiles?: readonly string
     <>
       <label>
         Transport
-        <select
+        <NativeSelect
           name="transport"
-          className={field + " block w-full"}
+          className="w-full"
           value={transport}
           onChange={(e) => setTransport(e.target.value)}
         >
@@ -35,22 +38,21 @@ export function ConnectionFields({ profiles = [] }: { profiles?: readonly string
           <option value="npm">Local process in Sprite · npm</option>
           <option value="python">Local process in Sprite · Python</option>
           {profiles.length > 0 ? <option value="legacy">Existing deployment profile</option> : null}
-        </select>
+        </NativeSelect>
       </label>
       {transport === "legacy" ? (
         <label>
           Profile
-          <select className={field} name="profile">
+          <NativeSelect className="w-full" name="profile">
             {profiles.map((name) => (
               <option key={name}>{name}</option>
             ))}
-          </select>
+          </NativeSelect>
         </label>
       ) : transport === "https" ? (
         <label>
           Public HTTPS server URL
-          <input
-            className={field + " block w-full"}
+          <Input
             name="endpoint"
             required
             type="url"
@@ -63,8 +65,7 @@ export function ConnectionFields({ profiles = [] }: { profiles?: readonly string
         <>
           <label>
             Reviewed package with exact version
-            <input
-              className={field + " block w-full"}
+            <Input
               required
               name="package"
               key={transport}
@@ -73,15 +74,11 @@ export function ConnectionFields({ profiles = [] }: { profiles?: readonly string
           </label>
           <label>
             Arguments, one per line
-            <textarea name="args" className={field + " block w-full"} />
+            <Textarea name="args" />
           </label>
           <label>
             Allowed HTTPS hostnames, one per line
-            <textarea
-              name="hosts"
-              className={field + " block w-full"}
-              placeholder="api.example.org"
-            />
+            <Textarea name="hosts" placeholder="api.example.org" />
           </label>
           <p className={muted}>
             This runs third-party code in a disposable Sprite. Only install packages you trust. The
@@ -91,12 +88,12 @@ export function ConnectionFields({ profiles = [] }: { profiles?: readonly string
       )}
       <label>
         Connector token (optional)
-        <input
+        <Input
           name="token"
           type="password"
           maxLength={4096}
           autoComplete="new-password"
-          className={field + " block w-full"}
+
           placeholder="Read-only credential"
         />
       </label>

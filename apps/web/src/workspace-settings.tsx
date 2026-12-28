@@ -10,7 +10,11 @@ import {
   workspaceDetailViewFor,
 } from "./workspace-atoms.ts";
 import type { WorkspaceDetail } from "./workspace-api.ts";
-import { ProblemNote, field, muted } from "./ui.tsx";
+import { PageHeader, ProblemNote, muted } from "./ui.tsx";
+import { Button } from "./components/ui/button.tsx";
+import { Card, CardContent, CardHeader, CardTitle } from "./components/ui/card.tsx";
+import { Input } from "./components/ui/input.tsx";
+import { Textarea } from "./components/ui/textarea.tsx";
 
 export function WorkspaceSettings({ workspaceID }: { workspaceID: string }) {
   const detail = useAtomValue(workspaceDetailViewFor(workspaceID));
@@ -28,9 +32,15 @@ export function WorkspaceSettings({ workspaceID }: { workspaceID: string }) {
             }
           }
         />
-        <button type="button" className="button mt-3" disabled={detail.waiting} onClick={refresh}>
+        <Button
+          type="button"
+          variant="outline"
+          className="mt-3"
+          disabled={detail.waiting}
+          onClick={refresh}
+        >
           Retry
-        </button>
+        </Button>
       </div>
     );
   }
@@ -53,13 +63,15 @@ function SettingsForm({ workspaceID, detail }: { workspaceID: string; detail: Wo
   const saving = result.waiting || overlay !== null;
 
   return (
-    <section aria-labelledby="settings-title">
-      <p className="eyebrow mb-2">SETTINGS</p>
-      <h2 id="settings-title" className="workspace-title text-4xl">
-        Workspace settings
-      </h2>
+    <section aria-labelledby="settings-title" className="space-y-7">
+      <PageHeader
+        eyebrow="Settings"
+        title="Workspace settings"
+        titleID="settings-title"
+        description="The workspace name and description appear in the shell, overview, and workspace switcher."
+      />
       <form
-        className="mt-7 grid max-w-2xl gap-4"
+        className="grid max-w-2xl gap-4 rounded-xl border bg-card p-5 shadow-xs"
         onSubmit={(event) => {
           event.preventDefault();
           if (!editable) return;
@@ -80,8 +92,7 @@ function SettingsForm({ workspaceID, detail }: { workspaceID: string; detail: Wo
       >
         <label className="grid gap-1 text-sm">
           Name
-          <input
-            className={field}
+          <Input
             value={editable ? name : detail.name}
             disabled={!editable || saving}
             onChange={(event) => setName(event.target.value)}
@@ -91,8 +102,7 @@ function SettingsForm({ workspaceID, detail }: { workspaceID: string; detail: Wo
         </label>
         <label className="grid gap-1 text-sm">
           Description
-          <textarea
-            className={field}
+          <Textarea
             value={editable ? description : detail.description}
             disabled={!editable || saving}
             onChange={(event) => setDescription(event.target.value)}
@@ -102,13 +112,9 @@ function SettingsForm({ workspaceID, detail }: { workspaceID: string; detail: Wo
         </label>
         {editable ? (
           <div className="flex items-center gap-3">
-            <button
-              type="submit"
-              className="button button-primary"
-              disabled={saving || name.trim() === ""}
-            >
+            <Button type="submit" disabled={saving || name.trim() === ""}>
               {saving ? "Saving…" : "Save settings"}
-            </button>
+            </Button>
             {overlay !== null ? (
               <span role="status" className={`text-sm ${muted}`}>
                 Saving your change…
@@ -122,15 +128,15 @@ function SettingsForm({ workspaceID, detail }: { workspaceID: string; detail: Wo
         )}
         {problem && !result.waiting ? <ProblemNote problem={problem} /> : null}
       </form>
-      <dl className="settings-facts mt-8">
-        <div>
-          <dt>Slug</dt>
+      <dl className="mt-8 grid max-w-2xl gap-3 border-t pt-5 text-sm">
+        <div className="grid grid-cols-[100px_1fr] gap-3">
+          <dt className="text-muted-foreground">Slug</dt>
           <dd>
             <code>{detail.slug}</code> <span className={muted}>— never changes</span>
           </dd>
         </div>
-        <div>
-          <dt>Owner</dt>
+        <div className="grid grid-cols-[100px_1fr] gap-3">
+          <dt className="text-muted-foreground">Owner</dt>
           <dd>
             {detail.owner.name} @{detail.owner.login}
           </dd>
@@ -151,32 +157,38 @@ function DangerZone({ workspaceID, slug }: { workspaceID: string; slug: string }
   const problem = resultProblem(result);
 
   return (
-    <div className="danger-zone mt-10">
-      <h3 className="text-xl">Delete workspace</h3>
-      <p className={`mt-2 max-w-2xl text-sm ${muted}`}>
-        Associations, memberships, and workspace history are deleted. GitHub repositories and
-        installations are untouched.
-      </p>
-      <label className="mt-4 grid max-w-sm gap-1 text-sm">
-        <span>
-          Type <code>{slug}</code> to enable deletion
-        </span>
-        <input
-          className={field}
-          value={confirmation}
-          onChange={(event) => setConfirmation(event.target.value)}
-          autoComplete="off"
-        />
-      </label>
-      <button
-        type="button"
-        className="button button-danger mt-4"
-        disabled={confirmation !== slug || result.waiting}
-        onClick={() => deleteWorkspace({ confirmSlug: slug })}
-      >
-        {result.waiting ? "Deleting…" : "Delete this workspace"}
-      </button>
-      {problem && !result.waiting ? <ProblemNote problem={problem} className="mt-3" /> : null}
-    </div>
+    <Card className="mt-10 border-destructive/25">
+      <CardHeader>
+        <CardTitle role="heading" aria-level={3}>
+          Delete workspace
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        <p className={`max-w-2xl text-sm ${muted}`}>
+          Associations, memberships, and workspace history are deleted. GitHub repositories and
+          installations are untouched.
+        </p>
+        <label className="mt-4 grid max-w-sm gap-1 text-sm">
+          <span>
+            Type <code>{slug}</code> to enable deletion
+          </span>
+          <Input
+            value={confirmation}
+            onChange={(event) => setConfirmation(event.target.value)}
+            autoComplete="off"
+          />
+        </label>
+        <Button
+          type="button"
+          variant="destructive"
+          className="mt-4"
+          disabled={confirmation !== slug || result.waiting}
+          onClick={() => deleteWorkspace({ confirmSlug: slug })}
+        >
+          {result.waiting ? "Deleting…" : "Delete this workspace"}
+        </Button>
+        {problem && !result.waiting ? <ProblemNote problem={problem} className="mt-3" /> : null}
+      </CardContent>
+    </Card>
   );
 }

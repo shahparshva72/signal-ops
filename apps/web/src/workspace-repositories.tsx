@@ -1,5 +1,5 @@
 import { RepositoryAnalysis } from "./repository-analysis.tsx";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
@@ -17,7 +17,11 @@ import {
   workspaceRepositoriesFor,
 } from "./workspace-atoms.ts";
 import type { WorkspaceRepository } from "./workspace-api.ts";
-import { Badge, ProblemNote, field, muted, resultValue } from "./ui.tsx";
+import { Badge, ConfirmAction, PageHeader, ProblemNote, muted, resultValue } from "./ui.tsx";
+import { Button } from "./components/ui/button.tsx";
+import { Card, CardContent, CardHeader, CardTitle } from "./components/ui/card.tsx";
+import { Input } from "./components/ui/input.tsx";
+import { NativeSelect } from "./components/ui/native-select.tsx";
 
 const statusText = (status: WorkspaceRepository["status"]) =>
   status === "active"
@@ -59,14 +63,15 @@ export function WorkspaceRepositories({ workspaceID }: { workspaceID: string }) 
             }
           }
         />
-        <button
+        <Button
           type="button"
-          className="button mt-3"
+          variant="outline"
+          className="mt-3"
           disabled={repositories.waiting}
           onClick={refreshRepositories}
         >
           Retry
-        </button>
+        </Button>
       </div>
     );
   }
@@ -81,32 +86,30 @@ export function WorkspaceRepositories({ workspaceID }: { workspaceID: string }) 
     .filter((repository) => repository.full_name.toLowerCase().includes(needle));
 
   return (
-    <section aria-labelledby="repositories-title">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="eyebrow mb-2">REPOSITORIES</p>
-          <h2 id="repositories-title" className="workspace-title text-4xl">
-            Connected repositories
-          </h2>
-        </div>
-        <button
-          type="button"
-          className="button"
-          disabled={repositories.waiting}
-          onClick={refreshRepositories}
-        >
-          {repositories.waiting ? "Refreshing…" : "Refresh"}
-        </button>
-      </div>
-      <p className={`mt-3 max-w-2xl text-sm ${muted}`}>
-        Connecting a repository does not grant anyone GitHub access and does not start any work.
-      </p>
+    <section aria-labelledby="repositories-title" className="space-y-7">
+      <PageHeader
+        eyebrow="Repositories"
+        title="Connected repositories"
+        titleID="repositories-title"
+        description="Connecting a repository does not grant anyone GitHub access and does not start any work."
+        actions={
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={repositories.waiting}
+            onClick={refreshRepositories}
+          >
+            {repositories.waiting ? "Refreshing…" : "Refresh"}
+          </Button>
+        }
+      />
       {repositories.value.length > 8 ? (
         <label className="mt-5 block max-w-sm text-sm">
           <span className="sr-only">Filter connected repositories</span>
-          <input
+          <Input
             type="search"
-            className={`${field} w-full`}
+            className="w-full"
             placeholder="Filter repositories"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
@@ -118,7 +121,7 @@ export function WorkspaceRepositories({ workspaceID }: { workspaceID: string }) 
       ) : visible.length === 0 ? (
         <p className={`mt-6 text-sm ${muted}`}>No repositories match “{query.trim()}”.</p>
       ) : (
-        <ul className="repository-list mt-5">
+        <ul className="mt-0 divide-y divide-border rounded-xl border bg-card px-5 shadow-xs">
           {visible.map((repository) => (
             <ConnectedRepositoryRow
               key={repository.id}
@@ -155,15 +158,9 @@ function ConnectedRepositoryRow({
     reconnect?: boolean;
   }) => void;
 }) {
-  const [confirming, setConfirming] = useState(false);
-  const disconnectButton = useRef<HTMLButtonElement>(null);
-  const cancelConfirm = () => {
-    setConfirming(false);
-    requestAnimationFrame(() => disconnectButton.current?.focus());
-  };
   const pending = row?.status === "pending";
   return (
-    <li>
+    <li className="flex flex-col justify-between gap-4 py-5 sm:flex-row sm:items-start">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-3">
           <span className="font-medium break-all">{repository.full_name}</span>
@@ -201,9 +198,10 @@ function ConnectedRepositoryRow({
       {manager ? (
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           {repository.status !== "active" ? (
-            <button
+            <Button
               type="button"
-              className="button"
+              variant="outline"
+              size="sm"
               disabled={pending}
               onClick={() =>
                 onMutate({
@@ -216,41 +214,27 @@ function ConnectedRepositoryRow({
               }
             >
               Reconnect
-            </button>
+            </Button>
           ) : null}
-          {confirming ? (
-            <>
-              <button
-                type="button"
-                className="button button-danger"
-                disabled={pending}
-                onClick={() => {
-                  cancelConfirm();
-                  onMutate({
-                    workspaceID,
-                    repositoryID: repository.id,
-                    installationID: repository.installation_id,
-                    connected: false,
-                  });
-                }}
-              >
-                Confirm disconnect
-              </button>
-              <button type="button" className="button" autoFocus onClick={cancelConfirm}>
-                Cancel
-              </button>
-            </>
-          ) : (
-            <button
-              ref={disconnectButton}
-              type="button"
-              className="button button-danger"
-              disabled={pending}
-              onClick={() => setConfirming(true)}
-            >
-              Disconnect
-            </button>
-          )}
+          <ConfirmAction
+            trigger={
+              <Button type="button" variant="destructive" size="sm" disabled={pending}>
+                Disconnect
+              </Button>
+            }
+            title={`Disconnect ${repository.full_name}?`}
+            description="The workspace association is removed. The GitHub repository and installation are not changed."
+            confirmLabel="Disconnect repository"
+            busy={pending}
+            onConfirm={() =>
+              onMutate({
+                workspaceID,
+                repositoryID: repository.id,
+                installationID: repository.installation_id,
+                connected: false,
+              })
+            }
+          />
         </div>
       ) : null}
     </li>
@@ -273,69 +257,76 @@ function GitHubPicker({
   const installationsProblem = resultProblem(installations);
 
   return (
-    <div className="github-picker mt-10">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h3 className="text-2xl">Add from GitHub</h3>
-          <p className={`mt-2 text-sm ${muted}`}>
-            Only repositories visible to your GitHub account and this installation appear here.
-          </p>
+    <Card className="mt-10">
+      <CardHeader>
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <CardTitle role="heading" aria-level={3}>
+              Add from GitHub
+            </CardTitle>
+            <p className={`mt-2 text-sm ${muted}`}>
+              Only repositories visible to your GitHub account and this installation appear here.
+            </p>
+          </div>
+          <Button asChild variant="outline" size="sm">
+            <a href="/api/auth/github/install" target="_blank" rel="noopener noreferrer">
+              Install / configure GitHub App ↗
+            </a>
+          </Button>
         </div>
-        <a
-          className="button inline-block"
-          href="/api/auth/github/install"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          Install / configure GitHub App ↗
-        </a>
-      </div>
-      <div className="my-5 flex flex-wrap items-center gap-3">
-        {installations._tag === "Success" && installations.value.length > 1 ? (
-          <label className="text-sm">
-            Installation
-            <select
-              className={`${field} ml-2`}
-              value={activeInstallation ?? ""}
-              onChange={(event) => selectInstallation(Number(event.target.value))}
-            >
-              {installations.value.map((installation) => (
-                <option key={installation.id} value={installation.id}>
-                  {installation.account.login}
-                </option>
-              ))}
-            </select>
-          </label>
-        ) : installations._tag === "Success" && installations.value[0] ? (
-          <p className="text-sm">
-            Installation <span className="font-medium">{installations.value[0].account.login}</span>
+      </CardHeader>
+      <CardContent>
+        <div className="my-5 flex flex-wrap items-center gap-3">
+          {installations._tag === "Success" && installations.value.length > 1 ? (
+            <label className="text-sm">
+              Installation
+              <NativeSelect
+                className="ml-2"
+                value={activeInstallation ?? ""}
+                onChange={(event) => selectInstallation(Number(event.target.value))}
+              >
+                {installations.value.map((installation) => (
+                  <option key={installation.id} value={installation.id}>
+                    {installation.account.login}
+                  </option>
+                ))}
+              </NativeSelect>
+            </label>
+          ) : installations._tag === "Success" && installations.value[0] ? (
+            <p className="text-sm">
+              Installation{" "}
+              <span className="font-medium">{installations.value[0].account.login}</span>
+            </p>
+          ) : null}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={installations.waiting}
+            onClick={refreshInstallations}
+          >
+            {installations.waiting ? "Refreshing…" : "Refresh GitHub"}
+          </Button>
+        </div>
+        {installations._tag === "Initial" ? (
+          <p role="status">Loading GitHub installations…</p>
+        ) : null}
+        {installationsProblem ? <ProblemNote problem={installationsProblem} /> : null}
+        {installations._tag === "Success" && installations.value.length === 0 ? (
+          <p className={`text-sm ${muted}`}>
+            No installations yet. Install the GitHub App, choose repositories, then return here.
           </p>
         ) : null}
-        <button
-          type="button"
-          className="button"
-          disabled={installations.waiting}
-          onClick={refreshInstallations}
-        >
-          {installations.waiting ? "Refreshing…" : "Refresh GitHub"}
-        </button>
-      </div>
-      {installations._tag === "Initial" ? <p role="status">Loading GitHub installations…</p> : null}
-      {installationsProblem ? <ProblemNote problem={installationsProblem} /> : null}
-      {installations._tag === "Success" && installations.value.length === 0 ? (
-        <p className={`text-sm ${muted}`}>
-          No installations yet. Install the GitHub App, choose repositories, then return here.
-        </p>
-      ) : null}
-      {activeInstallation !== undefined ? (
-        <InstallationRepositories
-          key={activeInstallation}
-          workspaceID={workspaceID}
-          installationID={activeInstallation}
-          connected={connected}
-        />
-      ) : null}
-    </div>
+        {activeInstallation !== undefined ? (
+          <InstallationRepositories
+            key={activeInstallation}
+            workspaceID={workspaceID}
+            installationID={activeInstallation}
+            connected={connected}
+          />
+        ) : null}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -372,14 +363,15 @@ function InstallationRepositories({
             }
           }
         />
-        <button
+        <Button
           type="button"
-          className="button mt-3"
+          variant="outline"
+          className="mt-3"
           disabled={repositories.waiting}
           onClick={refresh}
         >
           Retry GitHub repositories
-        </button>
+        </Button>
       </div>
     );
   }
@@ -389,9 +381,9 @@ function InstallationRepositories({
         {repositories.value.length > 8 ? (
           <label className="text-sm">
             <span className="sr-only">Search GitHub repositories</span>
-            <input
+            <Input
               type="search"
-              className={`${field} w-64 max-w-full`}
+              className="w-64 max-w-full"
               placeholder="Search GitHub repositories"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
@@ -400,9 +392,15 @@ function InstallationRepositories({
         ) : (
           <span />
         )}
-        <button type="button" className="button" disabled={repositories.waiting} onClick={refresh}>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={repositories.waiting}
+          onClick={refresh}
+        >
           {repositories.waiting ? "Refreshing…" : "Refresh repositories"}
-        </button>
+        </Button>
       </div>
       {available.length === 0 ? (
         <p className={`text-sm ${muted}`}>
@@ -411,7 +409,7 @@ function InstallationRepositories({
             : "Every accessible repository is already connected or no repository matches the search."}
         </p>
       ) : (
-        <ul className="repository-list compact">
+        <ul className="divide-y divide-border rounded-xl border bg-card px-5 shadow-xs">
           {available.map((repository) => (
             <GitHubRepositoryRow
               key={repository.id}
@@ -445,7 +443,7 @@ function GitHubRepositoryRow({
 }) {
   const pending = row?.status === "pending";
   return (
-    <li>
+    <li className="flex flex-col justify-between gap-3 py-3 sm:flex-row sm:items-center">
       <div>
         <span className="font-medium break-all">{repository.full_name}</span>
         <span className={`ml-3 text-xs ${muted}`}>{repository.private ? "PRIVATE" : "PUBLIC"}</span>
@@ -453,9 +451,10 @@ function GitHubRepositoryRow({
           <ProblemNote problem={describeProblem(row.code)} className="mt-2" />
         ) : null}
       </div>
-      <button
+      <Button
         type="button"
-        className="button"
+        variant="outline"
+        size="sm"
         disabled={pending}
         aria-busy={pending}
         onClick={() =>
@@ -472,7 +471,7 @@ function GitHubRepositoryRow({
           : row?.status === "saved" && row.connected
             ? "Connected"
             : "Connect"}
-      </button>
+      </Button>
     </li>
   );
 }

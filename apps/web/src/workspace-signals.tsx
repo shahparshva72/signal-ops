@@ -14,7 +14,21 @@ import { resultProblem } from "./auth-messages.ts";
 import { mutateJson } from "./workspace-api.ts";
 import { workspaceDetailFor, workspaceRepositoriesFor } from "./workspace-atoms.ts";
 import { can } from "./workspace-permissions.ts";
-import { field, muted, formatTime, ProblemNote } from "./ui.tsx";
+import {
+  Badge,
+  ConfirmAction,
+  Disclosure,
+  PageHeader,
+  ProblemNote,
+  formatTime,
+  muted,
+  severityTone,
+} from "./ui.tsx";
+import { Button } from "./components/ui/button.tsx";
+import { Card, CardContent } from "./components/ui/card.tsx";
+import { Checkbox } from "./components/ui/checkbox.tsx";
+import { Input } from "./components/ui/input.tsx";
+import { NativeSelect } from "./components/ui/native-select.tsx";
 
 const Source = Schema.Struct({
   incident_defaults: Schema.optional(Schema.Record(Schema.String, Schema.String)),
@@ -76,8 +90,7 @@ function SentryProjects({ path }: { path: string }) {
   const problem = resultProblem(projects);
   return (
     <>
-      <details className="mt-4">
-        <summary className="cursor-pointer">Optional · Find Sentry Cloud projects</summary>
+      <Disclosure compact title="Optional · Find Sentry Cloud projects" className="mt-4">
         <form
           className="mt-2 grid gap-2"
           onSubmit={(event) => {
@@ -92,25 +105,28 @@ function SentryProjects({ path }: { path: string }) {
             );
           }}
         >
-          <input
+          <Input
             name="organization"
-            className={field}
             required
             placeholder="Organization slug"
             aria-label="Sentry organization"
           />
-          <input
+          <Input
             name="token"
             type="password"
             autoComplete="off"
-            className={field}
             required
             placeholder="Project read token (used once)"
             aria-label="Sentry API token"
           />
-          <button type="submit" className="button" disabled={projects.waiting}>
+          <Button
+            type="submit"
+            variant="outline"
+            className="justify-self-start"
+            disabled={projects.waiting}
+          >
             List projects
-          </button>
+          </Button>
         </form>
         {problem ? <ProblemNote problem={problem} /> : null}
         {projects._tag === "Success" ? (
@@ -119,7 +135,7 @@ function SentryProjects({ path }: { path: string }) {
             or enter an ID.
           </p>
         ) : null}
-      </details>
+      </Disclosure>
       <datalist id="sentry-projects">
         {projects._tag === "Success"
           ? projects.value.map((project) => (
@@ -179,19 +195,34 @@ export function WorkspaceSignals({
   const events = data?.events.filter((event) => !filter || event.source_id === filter) ?? [];
   return (
     <section className="space-y-5" aria-labelledby="signal-heading">
-      <div className="flex items-center justify-between">
-        <h2 id="signal-heading" className="text-xl font-semibold">
-          {integrations ? "Integrations" : "Signals"}
-        </h2>
-        {!integrations ? (
-          <a href="#integrations" className="button">
-            Manage integrations
-          </a>
-        ) : null}
-        <button type="button" className="button" disabled={feed.waiting} onClick={() => refresh()}>
-          Refresh
-        </button>
-      </div>
+      <PageHeader
+        eyebrow={integrations ? "Workspace" : "Monitor"}
+        title={integrations ? "Integrations" : "Signals"}
+        titleID="signal-heading"
+        description={
+          integrations
+            ? "Connect monitoring providers, custom MCP servers, and ingestion sources to workspace repositories."
+            : "Review incoming signal groups, inspect repository context, and start focused investigations."
+        }
+        actions={
+          <>
+            {!integrations ? (
+              <Button asChild variant="outline" size="sm">
+                <a href="#integrations">Manage integrations</a>
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={feed.waiting}
+              onClick={() => refresh()}
+            >
+              Refresh
+            </Button>
+          </>
+        }
+      />
       {problem ? <ProblemNote problem={problem} /> : null}
       {feed.waiting ? <p role="status">Loading signals…</p> : null}
       {integrations && data && !manager ? (
@@ -207,197 +238,203 @@ export function WorkspaceSignals({
               Manage repositories
             </a>
           </p>
-          <section className="rounded border border-emerald-950/20 p-4">
-            {["native", "custom"].map((group) => (
-              <div key={group}>
-                {group === "custom" ? (
-                  <h3 className="mt-5 font-semibold">Custom MCP servers</h3>
-                ) : null}
-                {data.sources
-                  .filter((source) => (source.kind === "mcp") === (group === "custom"))
-                  .map((source) => (
-                    <div key={source.id} className="my-4 space-y-1">
-                      <p>
-                        {source.kind} · {source.project} → {source.full_name} ({source.status})
-                      </p>
-                      <code className="block break-all text-sm">
-                        {window.location.origin}/api/ingest/{source.id}
-                      </code>
-                      <details>
-                        <summary className="cursor-pointer">Incident defaults</summary>
-                        <form
-                          className="grid gap-2 py-3"
-                          key={JSON.stringify(source.incident_defaults)}
-                          onSubmit={(e) => {
-                            e.preventDefault();
-                            send({
-                              method: "POST",
-                              suffix: "/sources/" + source.id + "/incident-defaults",
-                              body: Object.fromEntries(new FormData(e.currentTarget)),
-                            });
-                          }}
-                        >
-                          <p className={muted}>
-                            Only fills missing values on future deliveries. These labels are visible
-                            to workspace members. Changing environment can start a separate group.
-                          </p>
-                          {["service", "environment", "release"].map((name) => (
-                            <label className="grid gap-1 capitalize" key={name}>
-                              {name}
-                              <input
-                                className={field}
-                                name={name}
-                                maxLength={128}
-                                defaultValue={source.incident_defaults?.[name] ?? ""}
-                              />
-                            </label>
-                          ))}
-                          <button className="button justify-self-start" disabled={result.waiting}>
-                            Save defaults
-                          </button>
-                        </form>
-                      </details>
-                      {source.kind === "mcp" ? (
-                        <ManagedMCP
-                          initial={
-                            result._tag === "Success" && result.value.id === source.id && !local
+          <Card size="sm">
+            <CardContent>
+              {["native", "custom"].map((group) => (
+                <div key={group}>
+                  {group === "custom" ? (
+                    <h3 className="mt-5 font-semibold">Custom MCP servers</h3>
+                  ) : null}
+                  {data.sources
+                    .filter((source) => (source.kind === "mcp") === (group === "custom"))
+                    .map((source) => (
+                      <div key={source.id} className="my-4 space-y-1">
+                        <p>
+                          {source.kind} · {source.project} → {source.full_name} ({source.status})
+                        </p>
+                        <code className="block break-all text-sm">
+                          {window.location.origin}/api/ingest/{source.id}
+                        </code>
+                        <Disclosure compact title="Incident defaults">
+                          <form
+                            className="grid gap-2 py-3"
+                            key={JSON.stringify(source.incident_defaults)}
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              send({
+                                method: "POST",
+                                suffix: "/sources/" + source.id + "/incident-defaults",
+                                body: Object.fromEntries(new FormData(e.currentTarget)),
+                              });
+                            }}
+                          >
+                            <p className={muted}>
+                              Only fills missing values on future deliveries. These labels are
+                              visible to workspace members. Changing environment can start a
+                              separate group.
+                            </p>
+                            {["service", "environment", "release"].map((name) => (
+                              <label className="grid gap-1 capitalize" key={name}>
+                                {name}
+                                <Input
+                                  name={name}
+                                  maxLength={128}
+                                  defaultValue={source.incident_defaults?.[name] ?? ""}
+                                />
+                              </label>
+                            ))}
+                            <Button
+                              className="justify-self-start"
+                              size="sm"
+                              disabled={result.waiting}
+                            >
+                              Save defaults
+                            </Button>
+                          </form>
+                        </Disclosure>
+                        {source.kind === "mcp" ? (
+                          <ManagedMCP
+                            initial={
+                              result._tag === "Success" && result.value.id === source.id && !local
+                            }
+                            path={path + "/sources/" + source.id + "/mcp"}
+                            onIngest={refresh}
+                          />
+                        ) : null}
+                        <ConfirmAction
+                          trigger={
+                            <Button
+                              type="button"
+                              variant="destructive"
+                              size="sm"
+                              disabled={result.waiting}
+                            >
+                              Remove
+                            </Button>
                           }
-                          path={path + "/sources/" + source.id + "/mcp"}
-                          onIngest={refresh}
-                        />
-                      ) : null}
-                      <button
-                        type="button"
-                        className="button"
-                        disabled={result.waiting}
-                        onClick={() => {
-                          if (
-                            window.confirm(
-                              "Remove this source and permanently delete its signals and investigation links?",
-                            )
-                          ) {
+                          title={`Remove ${source.project}?`}
+                          description="Remove this source and permanently delete its signals and investigation links."
+                          confirmLabel="Remove source"
+                          busy={result.waiting}
+                          onConfirm={() => {
                             setFilter("");
                             send({ method: "DELETE", suffix: "/sources/" + source.id });
-                          }
-                        }}
-                      >
-                        Remove
-                      </button>
-                    </div>
-                  ))}
-              </div>
-            ))}
-            <h3 className="mt-5 font-semibold">Add integration</h3>
-            <div className="flex flex-wrap gap-2 mt-2">
-              {providers.map(([value, label]) => (
-                <button
-                  type="button"
-                  className="button"
-                  key={value}
-                  aria-pressed={kind === value}
-                  onClick={() => setKind(value)}
-                >
-                  {kind === value ? "✓ " : ""}
-                  {label}
-                </button>
+                          }}
+                        />
+                      </div>
+                    ))}
+                </div>
               ))}
-            </div>
-            {kind === "sentry" && active.length > 0 ? <SentryProjects path={path} /> : null}
-            {active.length ? (
-              <form
-                key={kind}
-                className="mt-4 grid gap-3"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  const form = new FormData(event.currentTarget);
-                  void resetOnSuccess(
-                    event.currentTarget,
-                    create({
-                      method: "POST",
-                      suffix: "/sources",
-                      body: {
-                        kind,
-                        project: form.get("project"),
-                        repository_id: Number(form.get("repository")),
-                        secret: form.get("secret") ?? "",
-                        ...(kind === "mcp" && !local ? connectionInput(form) : {}),
-                      },
-                    }),
-                  );
-                }}
-              >
-                <input
-                  required
-                  className={field}
-                  name="project"
-                  list={kind === "sentry" ? "sentry-projects" : undefined}
-                  aria-label="Project"
-                  placeholder={
-                    kind === "sentry"
-                      ? "Sentry project ID or slug"
-                      : "Unique project or stream name"
-                  }
-                  maxLength={120}
-                />
-                <select required className={field} name="repository" aria-label="Mapped repository">
-                  {active.map((repo) => (
-                    <option key={repo.id} value={repo.id}>
-                      {repo.full_name}
-                    </option>
-                  ))}
-                </select>
-                {kind === "mcp" ? (
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={local}
-                      onChange={(e) => setLocal(e.target.checked)}
-                    />{" "}
-                    Use my own local bridge instead of Sprites
-                  </label>
-                ) : null}
-                {kind === "mcp" && !local ? (
-                  <ConnectionFields />
-                ) : (
-                  <input
+              <h3 className="mt-5 font-semibold">Add integration</h3>
+              <div className="flex flex-wrap gap-2 mt-2">
+                {providers.map(([value, label]) => (
+                  <Button
+                    type="button"
+                    variant={kind === value ? "default" : "outline"}
+                    size="sm"
+                    key={value}
+                    aria-pressed={kind === value}
+                    onClick={() => setKind(value)}
+                  >
+                    {label}
+                  </Button>
+                ))}
+              </div>
+              {kind === "sentry" && active.length > 0 ? <SentryProjects path={path} /> : null}
+              {active.length ? (
+                <form
+                  key={kind}
+                  className="mt-4 grid gap-3"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    const form = new FormData(event.currentTarget);
+                    void resetOnSuccess(
+                      event.currentTarget,
+                      create({
+                        method: "POST",
+                        suffix: "/sources",
+                        body: {
+                          kind,
+                          project: form.get("project"),
+                          repository_id: Number(form.get("repository")),
+                          secret: form.get("secret") ?? "",
+                          ...(kind === "mcp" && !local ? connectionInput(form) : {}),
+                        },
+                      }),
+                    );
+                  }}
+                >
+                  <Input
                     required
-                    type="password"
-                    autoComplete="new-password"
-                    minLength={24}
-                    maxLength={512}
-                    name="secret"
-                    className={field}
-                    aria-label="Source secret"
+                    name="project"
+                    list={kind === "sentry" ? "sentry-projects" : undefined}
+                    aria-label="Project"
                     placeholder={
                       kind === "sentry"
-                        ? "Internal integration client secret"
-                        : "Unique random bearer token"
+                        ? "Sentry project ID or slug"
+                        : "Unique project or stream name"
                     }
+                    maxLength={120}
                   />
-                )}
-                <p className={muted}>
-                  Signal titles are visible to workspace members. Redact sensitive data before
-                  sending.
-                </p>
-                <button
-                  type="submit"
-                  disabled={result.waiting || (kind === "mcp" && !local && !canRun)}
-                  className="button"
-                >
-                  {kind === "mcp" && !local ? "Connect and discover tools" : "Connect source"}
-                </button>
-              </form>
-            ) : (
-              <p className="mt-4">Connect an active repository first.</p>
-            )}
-          </section>
+                  <NativeSelect
+                    required
+                    className="w-full"
+                    name="repository"
+                    aria-label="Mapped repository"
+                  >
+                    {active.map((repo) => (
+                      <option key={repo.id} value={repo.id}>
+                        {repo.full_name}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                  {kind === "mcp" ? (
+                    <label>
+                      <Checkbox checked={local} onChange={(e) => setLocal(e.target.checked)} /> Use
+                      my own local bridge instead of Sprites
+                    </label>
+                  ) : null}
+                  {kind === "mcp" && !local ? (
+                    <ConnectionFields />
+                  ) : (
+                    <Input
+                      required
+                      type="password"
+                      autoComplete="new-password"
+                      minLength={24}
+                      maxLength={512}
+                      name="secret"
+                      aria-label="Source secret"
+                      placeholder={
+                        kind === "sentry"
+                          ? "Internal integration client secret"
+                          : "Unique random bearer token"
+                      }
+                    />
+                  )}
+                  <p className={muted}>
+                    Signal titles are visible to workspace members. Redact sensitive data before
+                    sending.
+                  </p>
+                  <Button
+                    type="submit"
+                    className="justify-self-start"
+                    disabled={result.waiting || (kind === "mcp" && !local && !canRun)}
+                  >
+                    {kind === "mcp" && !local ? "Connect and discover tools" : "Connect source"}
+                  </Button>
+                </form>
+              ) : (
+                <p className="mt-4">Connect an active repository first.</p>
+              )}
+            </CardContent>
+          </Card>
         </div>
       ) : null}
       {!integrations && data ? (
         <>
-          <select
+          <NativeSelect
             aria-label="Filter signals by source"
-            className={field}
             value={filter}
             onChange={(event) => setFilter(event.target.value)}
           >
@@ -407,82 +444,94 @@ export function WorkspaceSignals({
                 {source.kind} · {source.project}
               </option>
             ))}
-          </select>
+          </NativeSelect>
           {events.length === 0 ? (
             <p className={muted}>No signals in this view. Refresh after sending a delivery.</p>
           ) : null}
           {events.map((event) => {
             const source = data.sources.find((s) => s.id === event.source_id);
             return (
-              <article key={event.id} className="space-y-2 border-t border-emerald-950/20 py-4">
-                <p className={muted}>
-                  {source?.kind} · {source?.project} → {source?.full_name}
-                </p>
-                <h3 className="font-medium break-words">
-                  <span className="mr-2 uppercase">{event.severity}</span>
-                  {event.title}
-                </h3>
-                <p className={muted}>
-                  {event.occurrences} deliveries · First {formatTime(event.first_seen)} · Latest{" "}
-                  {formatTime(event.last_seen)}
-                </p>
-                {event.investigated_at ? (
-                  <p>Last investigated {formatTime(event.investigated_at)}</p>
-                ) : null}
-                {manager ? (
-                  <button
-                    className="button"
-                    type="button"
-                    disabled={result.waiting}
-                    onClick={() => {
-                      setSelected(event.id);
-                      send({ suffix: "/signals/" + event.id + "/investigate", method: "POST" });
-                    }}
-                  >
-                    View saved context
-                  </button>
-                ) : null}
-                {manager && source ? (
-                  <div className="space-y-3">
-                    <button
-                      className="button"
-                      type="button"
-                      aria-expanded={investigation === event.id}
-                      onClick={() => setInvestigation(investigation === event.id ? "" : event.id)}
-                    >
-                      {investigation === event.id ? "Close investigation" : "AI investigation"}
-                    </button>
-                    {investigation === event.id ? (
-                      <InvestigationPanel
-                        scope={path + "/signals/" + event.id + "/investigations#" + userID}
-                        repo={source.full_name}
-                      />
-                    ) : null}
+              <Card key={event.id} size="sm">
+                <CardContent className="space-y-2">
+                  <p className={muted}>
+                    {source?.kind} · {source?.project} → {source?.full_name}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge tone={severityTone(event.severity)}>{event.severity}</Badge>
+                    <h3 className="font-medium break-words">{event.title}</h3>
                   </div>
-                ) : null}
-                {manager && report?.id === event.id && report.memory ? (
-                  <div className="space-y-2 rounded border border-emerald-950/20 p-4">
-                    <h4>Repository context · {report.commit?.slice(0, 8)}</h4>
-                    {report.commit !== report.head ? (
-                      <p>
-                        Repository has changed since analysis. Current HEAD is{" "}
-                        {report.head?.slice(0, 8)}.
-                      </p>
-                    ) : null}
-                    {signalContext(event.title, report.memory).map(
-                      ({ section, value, matches }) => (
-                        <details key={section} open={matches.length > 0}>
-                          <summary className="cursor-pointer capitalize">
-                            {section}
-                            {matches.length > 0 ? " · matched " + matches.join(", ") : ""}
-                          </summary>
-                          <p className="whitespace-pre-wrap">{value}</p>
-                        </details>
-                      ),
-                    )}
-                  </div>
-                ) : null}
-              </article>
+                  <p className={muted}>
+                    {event.occurrences} deliveries · First {formatTime(event.first_seen)} · Latest{" "}
+                    {formatTime(event.last_seen)}
+                  </p>
+                  {event.investigated_at ? (
+                    <p>Last investigated {formatTime(event.investigated_at)}</p>
+                  ) : null}
+                  {manager ? (
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        type="button"
+                        disabled={result.waiting}
+                        onClick={() => {
+                          setSelected(event.id);
+                          send({ suffix: "/signals/" + event.id + "/investigate", method: "POST" });
+                        }}
+                      >
+                        View saved context
+                      </Button>
+                      {source ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          type="button"
+                          aria-expanded={investigation === event.id}
+                          onClick={() =>
+                            setInvestigation(investigation === event.id ? "" : event.id)
+                          }
+                        >
+                          {investigation === event.id ? "Close investigation" : "AI investigation"}
+                        </Button>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {manager && source && investigation === event.id ? (
+                    <InvestigationPanel
+                      scope={path + "/signals/" + event.id + "/investigations#" + userID}
+                      repo={source.full_name}
+                    />
+                  ) : null}
+                  {manager && report?.id === event.id && report.memory ? (
+                    <div className="space-y-2 rounded border border-border p-4">
+                      <h4>Repository context · {report.commit?.slice(0, 8)}</h4>
+                      {report.commit !== report.head ? (
+                        <p>
+                          Repository has changed since analysis. Current HEAD is{" "}
+                          {report.head?.slice(0, 8)}.
+                        </p>
+                      ) : null}
+                      {signalContext(event.title, report.memory).map(
+                        ({ section, value, matches }) => (
+                          <Disclosure
+                            compact
+                            key={section}
+                            open={matches.length > 0}
+                            title={
+                              <span className="capitalize">
+                                {section}
+                                {matches.length > 0 ? " · matched " + matches.join(", ") : ""}
+                              </span>
+                            }
+                          >
+                            <p className="whitespace-pre-wrap">{value}</p>
+                          </Disclosure>
+                        ),
+                      )}
+                    </div>
+                  ) : null}
+                </CardContent>
+              </Card>
             );
           })}
         </>

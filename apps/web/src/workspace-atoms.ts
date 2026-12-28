@@ -203,6 +203,10 @@ const refreshAudit = (registry: AtomRegistry.AtomRegistry, workspaceID: string) 
   registry.refresh(auditFirstFor(workspaceID));
 };
 
+export const refreshWorkspaceAuditAtom = Atom.fn<{ workspaceID: string }>()(
+  ({ workspaceID }, { registry }) => Effect.sync(() => refreshAudit(registry, workspaceID)),
+);
+
 const refreshWorkspaceResources = (
   registry: AtomRegistry.AtomRegistry,
   workspaceID: string,

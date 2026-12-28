@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { sessionAtom } from "./auth-atoms.ts";
 import { describeProblem, resultProblem } from "./auth-messages.ts";
@@ -13,7 +13,11 @@ import {
   workspaceMembersFor,
 } from "./workspace-atoms.ts";
 import type { Member, WorkspaceRole } from "./workspace-api.ts";
-import { Badge, ProblemNote, field, formatTime, muted } from "./ui.tsx";
+import { Badge, ConfirmAction, PageHeader, ProblemNote, formatTime, muted } from "./ui.tsx";
+import { Button } from "./components/ui/button.tsx";
+import { Card, CardContent, CardHeader, CardTitle } from "./components/ui/card.tsx";
+import { Input } from "./components/ui/input.tsx";
+import { NativeSelect } from "./components/ui/native-select.tsx";
 
 export function WorkspaceMembers({ workspaceID }: { workspaceID: string }) {
   const detail = useAtomValue(workspaceDetailFor(workspaceID));
@@ -48,24 +52,32 @@ export function WorkspaceMembers({ workspaceID }: { workspaceID: string }) {
             }
           }
         />
-        <button type="button" className="button mt-3" disabled={members.waiting} onClick={refresh}>
+        <Button
+          type="button"
+          variant="outline"
+          className="mt-3"
+          disabled={members.waiting}
+          onClick={refresh}
+        >
           Retry
-        </button>
+        </Button>
       </div>
     );
   }
 
   const role = detail.value.role;
   return (
-    <section aria-labelledby="members-title">
-      <p className="eyebrow mb-2">MEMBERS</p>
-      <h2 id="members-title" className="workspace-title text-4xl">
-        Members
-      </h2>
+    <section aria-labelledby="members-title" className="space-y-7">
+      <PageHeader
+        eyebrow="Members"
+        title="Members"
+        titleID="members-title"
+        description="Control who can read workspace data and who can manage repositories, integrations, and settings."
+      />
       {can(role, "addMember") ? (
         <AddMemberForm workspaceID={workspaceID} owner={role === "owner"} />
       ) : null}
-      <ul className="member-list mt-7">
+      <ul className="divide-y divide-border rounded-xl border bg-card px-5 shadow-xs">
         {members.value.map((member) => (
           <MemberRow
             key={member.user_id}
@@ -95,7 +107,7 @@ function AddMemberForm({ workspaceID, owner }: { workspaceID: string; owner: boo
 
   return (
     <form
-      className="add-member-form mt-6"
+      className="mt-6 rounded-xl border bg-card p-5 shadow-xs"
       onSubmit={(event) => {
         event.preventDefault();
         if (cleanUsername === "") return;
@@ -106,8 +118,8 @@ function AddMemberForm({ workspaceID, owner }: { workspaceID: string; owner: boo
       <div className="flex flex-wrap items-end gap-3">
         <label className="grid gap-1 text-sm">
           GitHub username
-          <input
-            className={field}
+          <Input
+            className="w-56"
             value={username}
             onChange={(event) => setUsername(event.target.value)}
             placeholder="@teammate"
@@ -117,23 +129,18 @@ function AddMemberForm({ workspaceID, owner }: { workspaceID: string; owner: boo
         {owner ? (
           <label className="grid gap-1 text-sm">
             Role
-            <select
-              className={field}
+            <NativeSelect
               value={role}
               onChange={(event) => setRole(event.target.value === "admin" ? "admin" : "member")}
             >
               <option value="member">member</option>
               <option value="admin">admin</option>
-            </select>
+            </NativeSelect>
           </label>
         ) : null}
-        <button
-          type="submit"
-          className="button button-primary"
-          disabled={result.waiting || cleanUsername === ""}
-        >
+        <Button type="submit" disabled={result.waiting || cleanUsername === ""}>
           {result.waiting ? "Adding…" : "Add member"}
-        </button>
+        </Button>
       </div>
       <p className={`mt-2 text-xs ${muted}`}>
         They must have signed in to SignalOps at least once. A leading @ is fine.
@@ -156,12 +163,6 @@ function MemberRow({
   self: boolean;
   row: { status: "pending" | "failed"; code?: string } | undefined;
 }) {
-  const [confirming, setConfirming] = useState(false);
-  const removeButton = useRef<HTMLButtonElement>(null);
-  const cancelConfirm = () => {
-    setConfirming(false);
-    requestAnimationFrame(() => removeButton.current?.focus());
-  };
   const changeRole = useAtomSet(changeMemberRoleAtom);
   const remove = useAtomSet(removeMemberAtom);
   const pending = row?.status === "pending";
@@ -171,7 +172,7 @@ function MemberRow({
     (self || can(actorRole, member.role === "admin" ? "removeAdmin" : "removeMember"));
 
   return (
-    <li>
+    <li className="flex flex-col justify-between gap-4 py-5 sm:flex-row sm:items-start">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-3">
           <span className="font-medium">{member.name}</span>
@@ -192,8 +193,7 @@ function MemberRow({
         {canChange ? (
           <label className="sr-only sm:not-sr-only sm:text-sm">
             <span className="sr-only">Role for {member.login}</span>
-            <select
-              className={field}
+            <NativeSelect
               value={member.role}
               disabled={pending}
               onChange={(event) => {
@@ -203,47 +203,32 @@ function MemberRow({
             >
               <option value="member">member</option>
               <option value="admin">admin</option>
-            </select>
+            </NativeSelect>
           </label>
         ) : null}
         {self && member.role !== "owner" ? (
-          <button
+          <Button
             type="button"
-            className="button"
+            variant="outline"
+            size="sm"
             disabled={pending}
             onClick={() => remove({ workspaceID, userID: member.user_id, self: true })}
           >
             Leave workspace
-          </button>
+          </Button>
         ) : canRemove && !self ? (
-          confirming ? (
-            <>
-              <button
-                type="button"
-                className="button button-danger"
-                disabled={pending}
-                onClick={() => {
-                  cancelConfirm();
-                  remove({ workspaceID, userID: member.user_id, self: false });
-                }}
-              >
-                Confirm remove
-              </button>
-              <button type="button" className="button" autoFocus onClick={cancelConfirm}>
-                Cancel
-              </button>
-            </>
-          ) : (
-            <button
-              ref={removeButton}
-              type="button"
-              className="button button-danger"
-              disabled={pending}
-              onClick={() => setConfirming(true)}
-            >
-              Remove
-            </button>
-          )
+          <ConfirmAction
+            trigger={
+              <Button type="button" variant="destructive" size="sm" disabled={pending}>
+                Remove
+              </Button>
+            }
+            title={`Remove @${member.login}?`}
+            description={`${member.name} will lose access to this workspace. Their GitHub account is not changed.`}
+            confirmLabel="Remove member"
+            busy={pending}
+            onConfirm={() => remove({ workspaceID, userID: member.user_id, self: false })}
+          />
         ) : null}
       </div>
     </li>
@@ -259,12 +244,6 @@ function TransferOwnership({
 }) {
   const candidates = members.filter((member) => member.active && member.role !== "owner");
   const [target, setTarget] = useState("");
-  const [confirming, setConfirming] = useState(false);
-  const transferButton = useRef<HTMLButtonElement>(null);
-  const cancelConfirm = () => {
-    setConfirming(false);
-    requestAnimationFrame(() => transferButton.current?.focus());
-  };
   const transferOwnership = transferOwnershipAtom(workspaceID);
   const transfer = useAtomSet(transferOwnership);
   const result = useAtomValue(transferOwnership);
@@ -272,74 +251,52 @@ function TransferOwnership({
   const selected = candidates.find((member) => member.user_id === target);
 
   return (
-    <div className="transfer-block mt-9">
-      <h3 className="text-xl">Transfer ownership</h3>
-      <p className={`mt-2 max-w-2xl text-sm ${muted}`}>
-        The new owner gains full control. You become an admin and remain in the workspace.
-      </p>
-      {candidates.length === 0 ? (
-        <p className={`mt-4 text-sm ${muted}`}>
-          Add an active member before ownership can be transferred.
+    <Card className="mt-9">
+      <CardHeader>
+        <CardTitle role="heading" aria-level={3}>
+          Transfer ownership
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        <p className={`max-w-2xl text-sm ${muted}`}>
+          The new owner gains full control. You become an admin and remain in the workspace.
         </p>
-      ) : (
-        <div className="mt-4 flex flex-wrap items-end gap-3">
-          <label className="grid gap-1 text-sm">
-            New owner
-            <select
-              className={field}
-              value={target}
-              onChange={(event) => {
-                setTarget(event.target.value);
-                setConfirming(false);
+        {candidates.length === 0 ? (
+          <p className={`mt-4 text-sm ${muted}`}>
+            Add an active member before ownership can be transferred.
+          </p>
+        ) : (
+          <div className="mt-4 flex flex-wrap items-end gap-3">
+            <label className="grid gap-1 text-sm">
+              New owner
+              <NativeSelect value={target} onChange={(event) => setTarget(event.target.value)}>
+                <option value="">Choose a member</option>
+                {candidates.map((member) => (
+                  <option key={member.user_id} value={member.user_id}>
+                    {member.name} @{member.login}
+                  </option>
+                ))}
+              </NativeSelect>
+            </label>
+            <ConfirmAction
+              trigger={
+                <Button type="button" variant="destructive" disabled={target === ""}>
+                  Transfer ownership
+                </Button>
+              }
+              title={selected ? `Transfer ownership to @${selected.login}?` : "Transfer ownership?"}
+              description="The new owner gains full control. You become an admin and remain in the workspace."
+              confirmLabel={selected ? `Transfer to @${selected.login}` : "Transfer ownership"}
+              pendingLabel="Transferring…"
+              busy={result.waiting}
+              onConfirm={() => {
+                if (selected) transfer({ userID: selected.user_id });
               }}
-            >
-              <option value="">Choose a member</option>
-              {candidates.map((member) => (
-                <option key={member.user_id} value={member.user_id}>
-                  {member.name} @{member.login}
-                </option>
-              ))}
-            </select>
-          </label>
-          {confirming && selected ? (
-            <>
-              <button
-                type="button"
-                className="button button-danger"
-                disabled={result.waiting}
-                onClick={() => transfer({ userID: selected.user_id })}
-              >
-                {result.waiting ? "Transferring…" : `Transfer to @${selected.login}`}
-              </button>
-              <button
-                type="button"
-                className="button"
-                autoFocus
-                disabled={result.waiting}
-                onClick={cancelConfirm}
-              >
-                Cancel
-              </button>
-            </>
-          ) : (
-            <button
-              ref={transferButton}
-              type="button"
-              className="button button-danger"
-              disabled={target === ""}
-              onClick={() => setConfirming(true)}
-            >
-              Transfer ownership
-            </button>
-          )}
-        </div>
-      )}
-      {confirming && selected ? (
-        <p className="mt-3 text-sm" role="alert">
-          Transfer ownership to {selected.name}? You become an admin.
-        </p>
-      ) : null}
-      {problem && !result.waiting ? <ProblemNote problem={problem} className="mt-3" /> : null}
-    </div>
+            />
+          </div>
+        )}
+        {problem && !result.waiting ? <ProblemNote problem={problem} className="mt-3" /> : null}
+      </CardContent>
+    </Card>
   );
 }
