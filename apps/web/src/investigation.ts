@@ -14,6 +14,7 @@ export const InvestigationView = Schema.Struct({
   head: Schema.String,
   settings: Schema.Struct({
     enabled: Schema.Boolean,
+    watch: Schema.Literals(["", "critical", "error"]),
     model: Schema.Literals(["haiku", "sonnet", "opus"]),
     timeout: Schema.Number,
     context_kib: Schema.Number,
@@ -89,6 +90,7 @@ export function runState(view: View) {
 export function settingsInput(form: FormData) {
   return {
     enabled: form.has("enabled"),
+    watch: form.has("enabled") ? String(form.get("watch") ?? "") : "",
     model: form.get("model"),
     daily: Number(form.get("daily")),
     timeout: Number(form.get("timeout")),

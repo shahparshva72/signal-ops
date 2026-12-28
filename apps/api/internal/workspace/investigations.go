@@ -14,6 +14,7 @@ import (
 )
 
 type investigationSettings struct {
+	Watch        string `json:"watch"`
 	Enabled      bool   `json:"enabled"`
 	Model        string `json:"model"`
 	Timeout      int    `json:"timeout"`
@@ -24,7 +25,7 @@ type investigationSettings struct {
 }
 
 func (p investigationSettings) valid() bool {
-	return (p.Model == "haiku" || p.Model == "sonnet" || p.Model == "opus") && p.Timeout >= 30 && p.Timeout <= 600 && p.Context >= 16 && p.Context <= 128 && p.Daily >= 1 && p.Daily <= 100 && len(p.Instructions) <= 4000 && len(p.Product) <= 4000
+	return (p.Watch == "" || p.Enabled && (p.Watch == "critical" || p.Watch == "error")) && (p.Model == "haiku" || p.Model == "sonnet" || p.Model == "opus") && p.Timeout >= 30 && p.Timeout <= 600 && p.Context >= 16 && p.Context <= 128 && p.Daily >= 1 && p.Daily <= 100 && len(p.Instructions) <= 4000 && len(p.Product) <= 4000
 }
 
 func (j analysisJob) investigationKey() []byte {
@@ -91,12 +92,13 @@ func (h *Handler) investigations(w http.ResponseWriter, r *http.Request) {
 		}
 		var raw []byte
 		var daily, used int
+		var level string
 		err := tx.QueryRow(ctx, `SELECT r.investigation_settings,w.investigation_limit,
- coalesce((SELECT runs FROM investigation_usage WHERE workspace_id=w.id AND day=(now() AT TIME ZONE 'UTC')::date),0)
+ coalesce((SELECT runs FROM investigation_usage WHERE workspace_id=w.id AND day=(now() AT TIME ZONE 'UTC')::date),0),CASE WHEN r.watch_user IS NOT NULL THEN coalesce(r.watch_level,'') ELSE '' END
  FROM workspaces w JOIN workspace_repositories r ON r.workspace_id=w.id
  JOIN signal_sources s ON s.workspace_id=w.id AND s.repository_id=r.github_repository_id
  JOIN signals e ON e.workspace_id=w.id AND e.source_id=s.id
- WHERE w.id=$1 AND r.github_repository_id=$2 AND e.id=$3 AND ($4::text='' OR e.incident_id=nullif($4,'')::uuid)`, j.workspace, j.repo, id, group).Scan(&raw, &daily, &used)
+ WHERE w.id=$1 AND r.github_repository_id=$2 AND e.id=$3 AND ($4::text='' OR e.incident_id=nullif($4,'')::uuid)`, j.workspace, j.repo, id, group).Scan(&raw, &daily, &used, &level)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return &Error{404, "signal_missing"}
 		}
@@ -113,20 +115,27 @@ func (h *Handler) investigations(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 			raw = cipher.Seal(nil, nil, body, j.investigationKey())
-			if _, err = tx.Exec(ctx, `UPDATE workspace_repositories SET investigation_settings=$3 WHERE workspace_id=$1 AND github_repository_id=$2`, j.workspace, j.repo, raw); err != nil {
+			// The same manager saving the same level keeps the window, so raising
+			// the budget does not drop incidents that were waiting for it.
+			if _, err = tx.Exec(ctx, `UPDATE workspace_repositories SET investigation_settings=$3,
+ watch_user=CASE WHEN $4::text<>'' THEN $5::uuid END, watch_level=nullif($4,''),
+ watch_since=CASE WHEN $4<>'' THEN CASE WHEN watch_user=$5 AND watch_level=$4 THEN watch_since ELSE clock_timestamp() END END
+ WHERE workspace_id=$1 AND github_repository_id=$2`, j.workspace, j.repo, raw, input.Watch, j.user); err != nil {
 				return err
 			}
 			if _, err = tx.Exec(ctx, `UPDATE workspaces SET investigation_limit=$2 WHERE id=$1`, j.workspace, input.Daily); err != nil {
 				return err
 			}
 			result = map[string]string{"id": id}
-			return auditEvent(ctx, tx, j.workspace, j.user, "investigation_settings_updated", map[string]any{"repository_id": j.repo, "daily": input.Daily})
+			return auditEvent(ctx, tx, j.workspace, j.user, "investigation_settings_updated", map[string]any{"repository_id": j.repo, "daily": input.Daily, "watch": input.Watch})
 		}
 		p, err := h.settingsFor(j, raw)
 		if err != nil {
 			return err
 		}
 		p.Daily = daily
+		// Show what is monitored now, which is off once the saving manager has lost the role.
+		p.Watch = level
 		if r.Method == http.MethodPost {
 			if !investigationEnabled() {
 				return &Error{503, "analysis_disabled"}
@@ -135,7 +144,7 @@ func (h *Handler) investigations(w http.ResponseWriter, r *http.Request) {
 				return &Error{409, "investigation_disabled"}
 			}
 			status = 202
-			job, err := queueInvestigation(ctx, tx, j, id, group, p, raw)
+			job, err := queueInvestigation(ctx, tx, j, id, group, p, raw, false)
 			result = map[string]string{"id": job}
 			return err
 		}
@@ -169,7 +178,7 @@ func (h *Handler) investigations(w http.ResponseWriter, r *http.Request) {
 }
 
 // Call with the workspace locked and the requester authorized. Duplicate clicks are free.
-func queueInvestigation(ctx context.Context, tx pgx.Tx, j analysisJob, id, group string, p investigationSettings, raw []byte) (string, error) {
+func queueInvestigation(ctx context.Context, tx pgx.Tx, j analysisJob, id, group string, p investigationSettings, raw []byte, automatic bool) (string, error) {
 	var active, actor, scope string
 	var activeRepo int64
 	err := tx.QueryRow(ctx, `SELECT i.id::text,i.requested_by::text,coalesce(i.incident_id::text,''),a.github_repository_id
@@ -206,5 +215,5 @@ func queueInvestigation(ctx context.Context, tx pgx.Tx, j analysisJob, id, group
 	if err != nil {
 		return "", err
 	}
-	return active, auditEvent(ctx, tx, j.workspace, j.user, "investigation_queued", map[string]any{"signal_id": id, "id": active, "incident_id": group})
+	return active, auditEvent(ctx, tx, j.workspace, j.user, "investigation_queued", map[string]any{"signal_id": id, "id": active, "incident_id": group, "automatic": automatic})
 }

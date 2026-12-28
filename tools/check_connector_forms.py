@@ -65,6 +65,7 @@ with sync_playwright() as p:
     investigation = dict(
         settings=dict(
             enabled=False,
+            watch="",
             model="haiku",
             context_kib=64,
             daily=10,
@@ -262,9 +263,35 @@ with sync_playwright() as p:
         run = page.get_by_text("Run investigation", exact=True)
         run.wait_for()
         assert run.is_disabled()
+        watch = page.locator("[name=watch]")
+        assert watch.input_value() == ""
+        assert watch.locator("option").all_inner_texts() == [
+            "Off · manual only",
+            "Critical incidents",
+            "Error and critical incidents",
+        ]
+        # Monitoring needs AI: a level chosen with AI off is saved as off.
+        watch.select_option("critical")
+        page.get_by_text("Save investigation settings").click()
+        run.wait_for()
+        assert investigation["settings"]["watch"] == ""
+        assert not investigation["settings"]["enabled"]
+        assert not page.get_by_text("Always on").count()
         page.check("[name=enabled]")
+        page.select_option("[name=watch]", "error")
         page.select_option("[name=model]", "sonnet")
         page.get_by_text("Save investigation settings").click()
+        page.get_by_text("Always on · sonnet").wait_for()
+        assert investigation["settings"]["watch"] == "error"
+        # The settings form fits a phone without scrolling sideways.
+        page.set_viewport_size({"width": 390, "height": 800})
+        page.get_by_text("Investigation settings", exact=True).click()
+        page.locator("[name=watch]").wait_for()
+        assert page.evaluate(
+            "document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('main form *')].every(e => e.getBoundingClientRect().right <= innerWidth + 1)"
+        )
+        page.get_by_text("Investigation settings", exact=True).click()
+        page.set_viewport_size({"width": 1280, "height": 720})
         run.click()
         page.get_by_text("Investigation queued…").wait_for()
         assert investigation["settings"]["model"] == "sonnet"
@@ -295,7 +322,7 @@ with sync_playwright() as p:
         page.get_by_text("View published issue", exact=False).wait_for()
         page.get_by_label("Existing publications").get_by_role("link").wait_for()
         assert page.input_value("[name=title]") == "Reviewed checkout failure"
-        print("Investigation, draft edits, approval and mocked publication passed.")
+        print("Investigation, always-on settings, draft edits, approval and mocked publication passed.")
         page.goto("http://test.local/#incidents")
         page.get_by_text("Correlation settings", exact=True).click()
         page.fill("[name=threshold]", "90")

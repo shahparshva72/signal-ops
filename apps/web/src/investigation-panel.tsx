@@ -120,6 +120,19 @@ export function InvestigationPanel({ scope, repo }: { scope: string; repo: strin
                 <input type="checkbox" name="enabled" defaultChecked={p.enabled} /> Enable AI for{" "}
                 {repo}
               </label>
+              <label className="grid gap-1">
+                Always-on investigations
+                <select name="watch" defaultValue={p.watch} className={field}>
+                  <option value="">Off · manual only</option>
+                  <option value="critical">Critical incidents</option>
+                  <option value="error">Error and critical incidents</option>
+                </select>
+              </label>
+              <p className={muted}>
+                With AI enabled, saving starts monitoring new open incidents under your GitHub
+                account. Runs use the shared daily budget. Only you can read your reports.
+                Publishing requires approval.
+              </p>
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="grid gap-1">
                   Model
@@ -205,6 +218,7 @@ export function InvestigationPanel({ scope, repo }: { scope: string; repo: strin
               {state.label}
             </button>
             <span className={muted}>
+              {p.watch ? "Always on · " : ""}
               {p.model} · {data.used} of {p.daily} workspace runs today
             </span>
           </div>

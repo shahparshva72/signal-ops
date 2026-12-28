@@ -57,6 +57,7 @@ func run() error {
 	go workspaces.RunMCP(ctx)
 	go workspaces.RunAnalyses(ctx)
 	go workspaces.RunInvestigations(ctx)
+	go workspaces.RunWatch(ctx)
 	go func() {
 		ticker := time.NewTicker(15 * time.Minute)
 		defer ticker.Stop()
