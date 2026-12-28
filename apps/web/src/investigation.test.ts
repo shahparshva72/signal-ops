@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { Schema } from "effect";
 import {
   failures,
+  monitoringStatus,
   InvestigationView,
   runState,
   settingsInput,
@@ -20,9 +21,18 @@ const settings = {
   product: "Parcel tracker",
   instructions: "Prioritize checkout",
 } as const;
-const view: View = { settings, available: true, head: "abc", used: 0, history: [], issues: [] };
+const view: View = {
+  settings,
+  monitoring: null,
+  available: true,
+  head: "abc",
+  used: 0,
+  history: [],
+  issues: [],
+};
 const run = {
   id: "1",
+  automatic: false,
   model: "haiku",
   created_at: "2026-01-01",
   commit_sha: "abc",
@@ -94,4 +104,21 @@ test("every stored failure code tells the user what to do next", () => {
   }
   assert.match(failures.claude_auth!, /setup-token/);
   assert.match(failures.claude_limit!, /limit/i);
+});
+
+test("monitoring distinguishes unavailable, delayed, waiting and budget states", () => {
+  const monitoring = { owner: "owner", since: "2026-12-01", last_scan: null, stale: false };
+  const active = { ...view, monitoring };
+  assert.equal(monitoringStatus(view), "Monitoring off");
+  assert.equal(monitoringStatus(active), "Waiting for first scan");
+  assert.equal(monitoringStatus({ ...active, available: false }), "Worker unavailable");
+  assert.equal(monitoringStatus({ ...active, used: settings.daily }), "Daily budget reached");
+  assert.equal(
+    monitoringStatus({ ...active, monitoring: { ...monitoring, stale: true } }),
+    "Scan overdue",
+  );
+  assert.equal(
+    monitoringStatus({ ...active, monitoring: { ...monitoring, last_scan: "2026-12-02" } }),
+    "Scanning",
+  );
 });

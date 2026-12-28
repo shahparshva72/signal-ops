@@ -47,6 +47,11 @@ func (a *scriptedAgent) Execute(ctx context.Context, program []byte, hosts ...st
 }
 
 type investigationView struct {
+	Monitoring *struct {
+		Owner    string
+		LastScan *string `json:"last_scan"`
+		Stale    bool
+	}
 	Used      int
 	Available bool
 	Head      string
@@ -57,6 +62,7 @@ type investigationView struct {
 		Product string
 	}
 	History []struct {
+		Automatic  bool
 		ID, Status string
 		Failure    *string
 		Report     json.RawMessage

@@ -150,7 +150,7 @@ func (h *Handler) investigations(w http.ResponseWriter, r *http.Request) {
 		}
 		var history json.RawMessage
 		err = tx.QueryRow(ctx, `SELECT coalesce(jsonb_agg(t ORDER BY created_at DESC),'[]') FROM (
- SELECT i.id,i.status,i.failure,i.model,i.commit_sha,a.commit_sha AS memory_sha,i.created_at,i.report
+ SELECT i.id,i.status,i.failure,i.model,i.commit_sha,a.commit_sha AS memory_sha,i.created_at,i.report,i.automatic
  FROM investigations i JOIN repository_analyses a ON a.workspace_id=i.workspace_id AND a.id=i.analysis_id
  WHERE i.workspace_id=$1 AND (($6::text='' AND i.signal_id=$2 AND i.incident_id IS NULL) OR i.incident_id=nullif($6,'')::uuid) AND i.requested_by=$3 AND a.github_repository_id=$4 AND a.installation_id=$5
  ORDER BY i.created_at DESC LIMIT 10) t`, j.workspace, id, j.user, j.repo, j.installation, group).Scan(&history)
@@ -166,7 +166,18 @@ func (h *Handler) investigations(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		result = map[string]any{"settings": p, "used": used, "available": investigationEnabled(), "history": history, "head": j.sha, "issues": issues}
+		var monitoring json.RawMessage
+		if level != "" {
+			err = tx.QueryRow(ctx, `SELECT jsonb_build_object('owner',a.provider_login,'since',r.watch_since,
+ 'last_scan',s.scanned_at,'stale',clock_timestamp()-coalesce(s.scanned_at,r.watch_since)>interval '3 minutes')
+ FROM workspace_repositories r JOIN auth_identities a ON a.user_id=r.watch_user AND a.provider='github'
+ LEFT JOIN investigation_scheduler s ON s.scanned_at>=r.watch_since
+ WHERE r.workspace_id=$1 AND r.github_repository_id=$2`, j.workspace, j.repo).Scan(&monitoring)
+			if err != nil {
+				return err
+			}
+		}
+		result = map[string]any{"monitoring": monitoring, "settings": p, "used": used, "available": investigationEnabled(), "history": history, "head": j.sha, "issues": issues}
 		return nil
 	})
 	if err != nil {
@@ -210,8 +221,8 @@ func queueInvestigation(ctx context.Context, tx pgx.Tx, j analysisJob, id, group
 	if tag.RowsAffected() == 0 {
 		return "", &Error{429, "investigation_budget"}
 	}
-	err = tx.QueryRow(ctx, `INSERT INTO investigations(workspace_id,signal_id,analysis_id,requested_by,commit_sha,model,settings,incident_id)
- VALUES($1,$2,$3,$4,$5,$6,$7,nullif($8,'')::uuid) RETURNING id::text`, j.workspace, id, analysis, j.user, j.sha, p.Model, raw, group).Scan(&active)
+	err = tx.QueryRow(ctx, `INSERT INTO investigations(workspace_id,signal_id,analysis_id,requested_by,commit_sha,model,settings,incident_id,automatic)
+ VALUES($1,$2,$3,$4,$5,$6,$7,nullif($8,'')::uuid,$9) RETURNING id::text`, j.workspace, id, analysis, j.user, j.sha, p.Model, raw, group, automatic).Scan(&active)
 	if err != nil {
 		return "", err
 	}

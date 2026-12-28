@@ -10,6 +10,14 @@ const Report = Schema.Struct({
 });
 export const InvestigationView = Schema.Struct({
   available: Schema.Boolean,
+  monitoring: Schema.NullOr(
+    Schema.Struct({
+      owner: Schema.String,
+      since: Schema.String,
+      last_scan: Schema.NullOr(Schema.String),
+      stale: Schema.Boolean,
+    }),
+  ),
   used: Schema.Number,
   head: Schema.String,
   settings: Schema.Struct({
@@ -25,6 +33,7 @@ export const InvestigationView = Schema.Struct({
   history: Schema.Array(
     Schema.Struct({
       id: Schema.String,
+      automatic: Schema.Boolean,
       created_at: Schema.String,
       model: Schema.String,
       commit_sha: Schema.String,
@@ -98,4 +107,13 @@ export function settingsInput(form: FormData) {
     product: form.get("product"),
     instructions: form.get("instructions"),
   };
+}
+
+export function monitoringStatus(view: View) {
+  const m = view.monitoring;
+  if (!m) return "Monitoring off";
+  if (!view.available) return "Worker unavailable";
+  if (m.stale) return "Scan overdue";
+  if (view.used >= view.settings.daily) return "Daily budget reached";
+  return m.last_scan ? "Scanning" : "Waiting for first scan";
 }

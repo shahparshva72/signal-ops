@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { issueDraft } from "./issue-draft.ts";
 import type { View } from "./investigation.ts";
 const run: View["history"][number] = {
+  automatic: false,
   id: "run",
   status: "completed",
   model: "haiku",
