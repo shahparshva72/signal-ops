@@ -1,3 +1,4 @@
+import { Incidents, type Board } from "./incidents.ts";
 import { Effect, Schema } from "effect";
 import { InvestigationView, type View } from "./investigation.ts";
 import { whenSignedIn, withSession } from "./auth-atoms.ts";
@@ -32,5 +33,19 @@ export const investigateFor = Atom.family((key: string) =>
     withSession(registry, (csrf) =>
       mutateJson(Schema.Struct({ id: Schema.String }), key.split("#")[0]!, method, csrf, body),
     ).pipe(Effect.tap(() => Effect.sync(() => registry.refresh(investigationsFor(key))))),
+  ),
+);
+
+const incidentPath = (ws: string) => "/api/workspaces/" + encodeURIComponent(ws) + "/incidents";
+export const incidentBoardFor = Atom.family((ws: string) =>
+  Atom.make((get) =>
+    whenSignedIn<Board | null>(get, requestJson(Incidents, incidentPath(ws)), null),
+  ).pipe(Atom.refreshOnWindowFocus),
+);
+export const editIncidentFor = Atom.family((ws: string) =>
+  Atom.fn<Record<string, unknown>>()((body, { registry }) =>
+    withSession(registry, (csrf) =>
+      mutateJson(Schema.Struct({ id: Schema.String }), incidentPath(ws), "POST", csrf, body),
+    ).pipe(Effect.tap(() => Effect.sync(() => registry.refresh(incidentBoardFor(ws))))),
   ),
 );

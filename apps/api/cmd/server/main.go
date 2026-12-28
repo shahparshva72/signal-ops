@@ -39,7 +39,7 @@ func run() error {
 		ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		defer cancel()
 		var version int
-		return pool.QueryRow(ctx, "SELECT version FROM schema_migrations WHERE version >= 8 AND NOT dirty").Scan(&version)
+		return pool.QueryRow(ctx, "SELECT version FROM schema_migrations WHERE version >= 9 AND NOT dirty").Scan(&version)
 	}
 	addr := os.Getenv("HTTP_ADDR")
 	if addr == "" {

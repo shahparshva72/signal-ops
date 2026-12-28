@@ -80,10 +80,59 @@ with sync_playwright() as p:
     posts = []
     reject = True
 
+    group = dict(
+        id="e",
+        title="Checkout timeout",
+        severity="error",
+        kind="mcp",
+        project="alerts",
+        full_name="team/api",
+        observed_at="2026-12-01T10:00:00Z",
+        occurrences=2,
+        match_reason="75/100 · service, endpoint",
+        metadata=dict(service="orders"),
+    )
+    board = dict(
+        policy=dict(
+            enabled=True,
+            minutes=30,
+            threshold=75,
+            reopen=True,
+            cross_environment=False,
+            cross_repository=False,
+            ai_review=False,
+        ),
+        items=[
+            dict(
+                id="i",
+                status="open",
+                severity="error",
+                sources=1,
+                groups=1,
+                deliveries=2,
+                latest=group["observed_at"],
+                timeline=[group],
+            )
+        ],
+    )
+
     def route(r):
         path = r.request.url.split("test.local")[-1].split("#")[0]
         if path.startswith("/api/"):
-            if path.endswith("/investigations"):
+            if path.endswith("/incidents"):
+                if r.request.method == "POST":
+                    body = r.request.post_data_json
+                    if body["action"] == "settings":
+                        board["policy"] = body["policy"]
+                    else:
+                        board["items"][0]["status"] = body["status"]
+                    r.fulfill(json={"id": "i"})
+                else:
+                    r.fulfill(json=board)
+                return
+            if path.endswith("/investigations") or path.endswith(
+                "/investigations?incident=i"
+            ):
                 if r.request.method == "PUT":
                     investigation["settings"] = r.request.post_data_json
                     r.fulfill(json={"id": "e"})
@@ -222,5 +271,21 @@ with sync_playwright() as p:
             == "https://github.com/team/api/blob/" + "a" * 40 + "/main.go#L2"
         )
         print("Investigation opt-in, queue and pinned report passed.")
+        page.goto("http://test.local/#incidents")
+        page.get_by_text("Correlation settings", exact=True).click()
+        page.fill("[name=threshold]", "90")
+        page.get_by_text("Save correlation settings").click()
+        page.get_by_text("Changes saved.").wait_for()
+        assert board["policy"]["threshold"] == 90
+        page.get_by_text("View timeline", exact=True).click()
+        page.get_by_text("Grouping reason", exact=False).wait_for()
+        page.get_by_label("Incident status", exact=True).select_option("investigating")
+        page.get_by_text("investigating", exact=True).filter(
+            visible=True
+        ).first.wait_for()
+        page.get_by_text("Investigate incident · team/api").click()
+        page.get_by_text("AI investigation · team/api").wait_for()
+        assert board["items"][0]["status"] == "investigating"
+        print("Incident settings, timeline, status and investigation panel passed.")
     finally:
         browser.close()

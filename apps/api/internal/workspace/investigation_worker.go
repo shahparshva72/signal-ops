@@ -61,18 +61,22 @@ func (j investigationJob) load(ctx context.Context, tx pgx.Tx, in *incident) err
 		return err
 	}
 	return tx.QueryRow(ctx, `SELECT e.title,e.severity,e.occurrences,a.memory,a.commit_sha,i.commit_sha,
+ CASE WHEN i.incident_id IS NOT NULL THEN jsonb_build_object('provider',s.kind,'service',e.metadata->>'service','environment',e.metadata->>'environment','reason',e.match_reason,'observed_at',e.observed_at) END,
+ i.incident_id IS NOT NULL AND (SELECT (correlation->>'ai_review')::boolean FROM workspaces WHERE id=i.workspace_id),
  (SELECT coalesce(jsonb_agg(n),'[]') FROM (
- SELECT other.title,other.severity,other.occurrences,other.last_seen
+ SELECT left(other.title,300) AS title,other.severity,other.occurrences,other.last_seen,src.kind AS provider,
+ other.observed_at,other.match_reason,other.metadata->>'service' AS service,other.metadata->>'environment' AS environment
  FROM signals other JOIN signal_sources src ON src.workspace_id=other.workspace_id AND src.id=other.source_id
  WHERE other.workspace_id=i.workspace_id AND src.repository_id=a.github_repository_id AND other.id<>e.id
- AND other.last_seen BETWEEN e.last_seen-interval '24 hours' AND e.last_seen+interval '24 hours'
+ AND ((i.incident_id IS NULL AND other.last_seen BETWEEN e.last_seen-interval '24 hours' AND e.last_seen+interval '24 hours')
+ OR other.incident_id=i.incident_id)
  ORDER BY other.last_seen DESC LIMIT 8) n)
  FROM investigations i JOIN signals e ON e.workspace_id=i.workspace_id AND e.id=i.signal_id
  JOIN signal_sources s ON s.workspace_id=e.workspace_id AND s.id=e.source_id
  JOIN repository_analyses a ON a.workspace_id=i.workspace_id AND a.id=i.analysis_id AND a.github_repository_id=s.repository_id
  JOIN workspace_repositories r ON r.workspace_id=i.workspace_id AND r.github_repository_id=s.repository_id
- WHERE i.workspace_id=$1 AND i.id=$2 AND i.status='running' AND r.investigation_settings=i.settings`, j.workspace, j.id).
-		Scan(&in.Title, &in.Severity, &in.Count, &in.Memory, &in.MemorySHA, &in.Commit, &in.Related)
+ WHERE i.workspace_id=$1 AND i.id=$2 AND i.status='running' AND (i.incident_id IS NULL OR e.incident_id=i.incident_id) AND r.investigation_settings=i.settings`, j.workspace, j.id).
+		Scan(&in.Title, &in.Severity, &in.Count, &in.Memory, &in.MemorySHA, &in.Commit, &in.Group, &in.Review, &in.Related)
 }
 
 func (h *Handler) runInvestigation(parent context.Context, j investigationJob) (failure string) {
@@ -117,7 +121,7 @@ func (h *Handler) runInvestigation(parent context.Context, j investigationJob) (
 		}
 		tag, err := tx.Exec(ctx, `UPDATE investigations i SET status='completed',report=$3,settings=NULL,finished_at=now()
  FROM workspace_repositories r WHERE i.workspace_id=$1 AND i.id=$2 AND i.status='running'
- AND r.workspace_id=i.workspace_id AND r.github_repository_id=$4 AND r.investigation_settings=i.settings`, j.workspace, j.id, report, j.repo)
+ AND (i.incident_id IS NULL OR EXISTS (SELECT 1 FROM signals e WHERE e.workspace_id=i.workspace_id AND e.id=i.signal_id AND e.incident_id=i.incident_id)) AND r.workspace_id=i.workspace_id AND r.github_repository_id=$4 AND r.investigation_settings=i.settings`, j.workspace, j.id, report, j.repo)
 		if err != nil {
 			return err
 		}

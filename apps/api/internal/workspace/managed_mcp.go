@@ -229,7 +229,7 @@ func (h *Handler) changeMCP(ctx context.Context, tx pgx.Tx, m membership, id str
 				return errConfig
 			}
 			for key := range input.Fields {
-				if !slices.Contains([]string{"id", "title", "severity", "fingerprint"}, key) {
+				if !slices.Contains([]string{"id", "title", "severity", "fingerprint", "service", "environment", "release", "trace_id", "endpoint", "error_type", "timestamp", "attributes"}, key) {
 					return errConfig
 				}
 			}

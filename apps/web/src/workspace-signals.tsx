@@ -17,6 +17,7 @@ import { can } from "./workspace-permissions.ts";
 import { field, muted, formatTime, ProblemNote } from "./ui.tsx";
 
 const Source = Schema.Struct({
+  incident_defaults: Schema.optional(Schema.Record(Schema.String, Schema.String)),
   id: Schema.String,
   kind: Schema.String,
   project: Schema.String,
@@ -222,6 +223,40 @@ export function WorkspaceSignals({
                       <code className="block break-all text-sm">
                         {window.location.origin}/api/ingest/{source.id}
                       </code>
+                      <details>
+                        <summary className="cursor-pointer">Incident defaults</summary>
+                        <form
+                          className="grid gap-2 py-3"
+                          key={JSON.stringify(source.incident_defaults)}
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            send({
+                              method: "POST",
+                              suffix: "/sources/" + source.id + "/incident-defaults",
+                              body: Object.fromEntries(new FormData(e.currentTarget)),
+                            });
+                          }}
+                        >
+                          <p className={muted}>
+                            Only fills missing values on future deliveries. These labels are visible
+                            to workspace members. Changing environment can start a separate group.
+                          </p>
+                          {["service", "environment", "release"].map((name) => (
+                            <label className="grid gap-1 capitalize" key={name}>
+                              {name}
+                              <input
+                                className={field}
+                                name={name}
+                                maxLength={128}
+                                defaultValue={source.incident_defaults?.[name] ?? ""}
+                              />
+                            </label>
+                          ))}
+                          <button className="button justify-self-start" disabled={result.waiting}>
+                            Save defaults
+                          </button>
+                        </form>
+                      </details>
                       {source.kind === "mcp" ? (
                         <ManagedMCP
                           initial={

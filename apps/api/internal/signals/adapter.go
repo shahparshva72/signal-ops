@@ -14,6 +14,8 @@ import (
 )
 
 type Event struct {
+	Metadata
+	Timestamp   string `json:"timestamp,omitempty"`
 	ID          string `json:"id"`
 	Title       string `json:"title"`
 	Severity    string `json:"severity"`
@@ -62,7 +64,7 @@ func (a Adapter) Prepare(project string, body []byte) ([]Event, error) {
 	for i := range events {
 		e := &events[i]
 		e.Title = strings.Join(strings.Fields(e.Title), " ")
-		if e.Title == "" || len(e.Title) > 2048 || len(e.ID) > 512 || len(e.Fingerprint) > 512 ||
+		if !e.normalize() || e.Title == "" || len(e.Title) > 2048 || len(e.ID) > 512 || len(e.Fingerprint) > 512 ||
 			strings.IndexFunc(e.Title+e.ID+e.Fingerprint, unicode.IsControl) >= 0 {
 			return nil, invalid
 		}

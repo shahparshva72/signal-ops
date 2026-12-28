@@ -42,13 +42,45 @@ def normalize(data, config):
     if len(rows) > 100:
         raise ValueError("limit the tool to 100 records")
     fields = config.get("fields", {"id": "id", "title": "title"})
-    if not {"id", "title"} <= fields.keys() <= {"id", "title", "severity", "fingerprint"}:
+    if (
+        not {"id", "title"}
+        <= fields.keys()
+        <= {
+            "id",
+            "title",
+            "severity",
+            "fingerprint",
+            "service",
+            "environment",
+            "release",
+            "trace_id",
+            "endpoint",
+            "error_type",
+            "timestamp",
+            "attributes",
+        }
+    ):
         raise ValueError("invalid field mapping")
     events = []
     for row in rows:
         event = {}
         for name, path in fields.items():
-            value = lookup(row, path)
+            try:
+                value = lookup(row, path)
+            except (KeyError, IndexError, TypeError, ValueError):
+                value = None
+            # Records often lack optional metadata. Only id and title are required.
+            if name not in ("id", "title") and (value is None or value == ""):
+                continue
+            if name == "attributes":
+                if (
+                    not isinstance(value, dict)
+                    or len(value) > 12
+                    or not all(isinstance(v, str) for v in value.values())
+                ):
+                    raise ValueError("expected a small string map")
+                event[name] = value
+                continue
             if not isinstance(value, (str, int)) or not str(value).strip():
                 raise ValueError("expected scalar field")
             event[name] = str(value)
@@ -116,5 +148,7 @@ if __name__ == "__main__":
     try:
         count = asyncio.run(run(json.loads(Path(sys.argv[1]).read_text())))
     except Exception as exc:
-        sys.exit(f"Bridge failed ({type(exc).__name__}). Check configuration and connectivity.")
+        sys.exit(
+            f"Bridge failed ({type(exc).__name__}). Check configuration and connectivity."
+        )
     print(f"Delivered {count} records, including any retries.")

@@ -9,8 +9,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
-
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/go-chi/chi/v5"
@@ -176,7 +176,7 @@ func (h *Handler) Ingest(w http.ResponseWriter, r *http.Request) {
 		err := tx.QueryRow(ctx, `SELECT s.workspace_id::text,s.kind,s.project,s.secret
 			FROM signal_sources s JOIN workspace_repositories r
 			ON r.workspace_id=s.workspace_id AND r.github_repository_id=s.repository_id
-			WHERE s.id=$1 AND r.status='active' FOR SHARE OF s,r`, id).Scan(&workspace, &kind, &project, &ciphertext)
+			WHERE s.id=$1 AND r.status='active'`, id).Scan(&workspace, &kind, &project, &ciphertext)
 		if err != nil {
 			return err
 		}
@@ -192,6 +192,16 @@ func (h *Handler) Ingest(w http.ResponseWriter, r *http.Request) {
 		events, err := adapter.Prepare(project, body)
 		if err != nil {
 			return errDeliveryData
+		}
+		// Use the same lock order as managed runs and manual incident edits.
+		if err := tx.QueryRow(ctx, `SELECT id::text FROM workspaces WHERE id=$1 FOR UPDATE`, workspace).Scan(&workspace); err != nil {
+			return err
+		}
+		var active bool
+		if err := tx.QueryRow(ctx, `SELECT true FROM signal_sources s JOIN workspace_repositories r
+ ON r.workspace_id=s.workspace_id AND r.github_repository_id=s.repository_id
+ WHERE s.workspace_id=$1 AND s.id=$2 AND s.secret=$3 AND r.status='active' FOR SHARE OF s,r`, workspace, id, ciphertext).Scan(&active); err != nil {
+			return err
 		}
 		for _, event := range events {
 			if err := recordSignal(ctx, tx, workspace, id, event); err != nil {
@@ -213,17 +223,102 @@ func (h *Handler) Ingest(w http.ResponseWriter, r *http.Request) {
 }
 
 func recordSignal(ctx context.Context, tx pgx.Tx, workspace, source string, event signals.Event) error {
+	var defaults sourceLabels
+	if err := tx.QueryRow(ctx, `SELECT incident_defaults FROM signal_sources WHERE workspace_id=$1 AND id=$2`, workspace, source).Scan(&defaults); err != nil {
+		return err
+	}
+	if event.Service == "" {
+		event.Service = defaults.Service
+	}
+	if event.Environment == "" {
+		event.Environment = defaults.Environment
+	}
+	if event.Release == "" {
+		event.Release = defaults.Release
+	}
 	delivery := sha256.Sum256([]byte(event.ID))
-	fingerprint := sha256.Sum256([]byte(event.Fingerprint))
-	_, err := tx.Exec(ctx, `WITH accepted AS (
-		INSERT INTO signal_receipts(workspace_id,source_id,delivery) VALUES($1,$2,$3)
-		ON CONFLICT DO NOTHING RETURNING workspace_id,source_id
-	)
-	INSERT INTO signals(workspace_id,source_id,fingerprint,title,severity)
-	SELECT workspace_id,source_id,$4,$5,$6 FROM accepted
-	ON CONFLICT (source_id,fingerprint) DO UPDATE SET
-		occurrences=signals.occurrences+1, last_seen=greatest(signals.last_seen,excluded.last_seen),
-		title=excluded.title,severity=excluded.severity`,
-		workspace, source, delivery[:], hex.EncodeToString(fingerprint[:]), event.Title, event.Severity)
-	return err
+	key := event.Fingerprint
+	if event.Environment != "" {
+		key += "\x00" + event.Environment
+	}
+	fingerprint := sha256.Sum256([]byte(key))
+	at := time.Now().UTC()
+	if event.Timestamp != "" {
+		var err error
+		reported, err := time.Parse(time.RFC3339Nano, event.Timestamp)
+		if err != nil {
+			return err
+		}
+		// A provider clock that runs ahead would make every later delivery look
+		// stale, so the group could never reopen. Allow a little skew only.
+		if !reported.After(at.Add(5 * time.Minute)) {
+			at = reported
+		}
+	}
+	var id, previous string
+	err := tx.QueryRow(ctx, `WITH accepted AS (
+ INSERT INTO signal_receipts(workspace_id,source_id,delivery) VALUES($1,$2,$3)
+ ON CONFLICT DO NOTHING RETURNING workspace_id,source_id
+ )
+ INSERT INTO signals(workspace_id,source_id,fingerprint,title,severity,observed_at,metadata)
+ SELECT workspace_id,source_id,$4,$5,$6,$7,$8 FROM accepted
+ ON CONFLICT (source_id,fingerprint) DO UPDATE SET
+ occurrences=signals.occurrences+1,last_seen=greatest(signals.last_seen,excluded.last_seen),
+ observed_at=greatest(signals.observed_at,excluded.observed_at),
+ title=CASE WHEN signals.observed_at>excluded.observed_at THEN signals.title ELSE excluded.title END,
+ severity=CASE WHEN signals.observed_at>excluded.observed_at THEN signals.severity ELSE excluded.severity END,
+ metadata=CASE WHEN signals.observed_at>excluded.observed_at THEN signals.metadata ELSE excluded.metadata END
+ RETURNING id::text,coalesce(incident_id::text,'')`,
+		workspace, source, delivery[:], hex.EncodeToString(fingerprint[:]), event.Title, event.Severity, at, metadataJSON(event)).Scan(&id, &previous)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return assignIncident(ctx, tx, workspace, id, previous, at, event)
+}
+
+type sourceLabels struct {
+	Service     string `json:"service"`
+	Environment string `json:"environment"`
+	Release     string `json:"release"`
+}
+
+func (h *Handler) sourceDefaults(w http.ResponseWriter, r *http.Request) {
+	m := currentMembership(r)
+	id := chi.URLParam(r, "sourceID")
+	if !uuidPattern.MatchString(id) {
+		h.writeError(w, ErrInvalidRequest)
+		return
+	}
+	var labels sourceLabels
+	if !decodeBody(w, r, &labels) {
+		return
+	}
+	for _, v := range []string{labels.Service, labels.Environment, labels.Release} {
+		if len(v) > 128 || strings.IndexFunc(v, unicode.IsControl) >= 0 || strings.TrimSpace(v) != v {
+			h.writeError(w, ErrInvalidRequest)
+			return
+		}
+	}
+	ctx := r.Context()
+	err := pgx.BeginFunc(ctx, h.service.store.db, func(tx pgx.Tx) error {
+		if _, err := lockAndAuthorize(ctx, tx, m.WorkspaceID, m.UserID, permManageRepositories); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `UPDATE signal_sources SET incident_defaults=$3 WHERE workspace_id=$1 AND id=$2`, m.WorkspaceID, id, labels)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return &Error{404, "source_missing"}
+		}
+		return auditEvent(ctx, tx, m.WorkspaceID, m.UserID, "incident_defaults", map[string]any{"source_id": id})
+	})
+	if err != nil {
+		h.writeError(w, err)
+		return
+	}
+	respond.JSON(w, 200, map[string]string{"id": id})
 }
