@@ -43,9 +43,63 @@ func (in issueRequest) valid() bool {
 	return false
 }
 
+// Older rows may contain mixed-case Linear UUIDs. The workspace lock
+// serializes the existence check and insert against other publishers.
+const publicationScope = `workspace_id=$1 AND repository_id=$2 AND subject=$3 AND provider=$4
+ AND (destination=$5 OR (provider='linear' AND lower(destination)=$5))`
+
 type issueTarget struct {
 	analysisJob
 	subject, name string
+}
+
+// Check live repository access before taking any database locks.
+func (h *Handler) checkIssueAccess(ctx context.Context, j *issueTarget) (string, error) {
+	err := h.service.store.db.QueryRow(ctx, `SELECT a.github_repository_id,a.installation_id,r.full_name,coalesce(i.incident_id,i.signal_id)::text
+ FROM investigations i JOIN repository_analyses a ON a.id=i.analysis_id AND a.workspace_id=i.workspace_id
+ JOIN workspace_repositories r ON r.workspace_id=i.workspace_id AND r.github_repository_id=a.github_repository_id
+ WHERE i.workspace_id=$1 AND i.id=$2 AND i.requested_by=$3 AND i.status='completed'
+ AND r.status='active' AND r.github_installation_id=a.installation_id`, j.workspace, j.id, j.user).Scan(&j.repo, &j.installation, &j.name, &j.subject)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", &Error{404, "issue_missing"}
+	}
+	if err != nil {
+		return "", err
+	}
+	token, err := h.auth.GitHubToken(ctx, j.user)
+	if err != nil {
+		return "", err
+	}
+	repos, err := h.auth.GitHub.Repositories(ctx, token, j.installation)
+	if err != nil {
+		return "", err
+	}
+	allowed := false
+	for _, repo := range repos {
+		if repo.ID == j.repo && repo.FullName == j.name {
+			allowed = true
+		}
+	}
+	if !allowed {
+		return "", ErrRepositoryInaccessible
+	}
+	return token, nil
+}
+
+func (j issueTarget) authorizeIssue(ctx context.Context, tx pgx.Tx) error {
+	if err := j.authorize(ctx, tx); err != nil {
+		return err
+	}
+	var valid bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM investigations i JOIN signals s ON s.id=i.signal_id AND s.workspace_id=i.workspace_id
+ WHERE i.workspace_id=$1 AND i.id=$2 AND i.requested_by=$3 AND i.status='completed'
+ AND coalesce(i.incident_id,i.signal_id)=$4 AND (i.incident_id IS NULL OR i.incident_id=s.incident_id))`, j.workspace, j.id, j.user, j.subject).Scan(&valid); err != nil {
+		return err
+	}
+	if !valid {
+		return &Error{409, "issue_missing"}
+	}
+	return nil
 }
 
 func (h *Handler) publishIssue(w http.ResponseWriter, r *http.Request) {
@@ -66,63 +120,33 @@ func (h *Handler) publishIssue(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	db := h.service.store.db
 	j := issueTarget{analysisJob: analysisJob{workspace: m.WorkspaceID, user: m.UserID, id: run}}
-	err := db.QueryRow(ctx, `SELECT a.github_repository_id,a.installation_id,r.full_name,coalesce(i.incident_id,i.signal_id)::text
- FROM investigations i JOIN repository_analyses a ON a.id=i.analysis_id AND a.workspace_id=i.workspace_id
- JOIN workspace_repositories r ON r.workspace_id=i.workspace_id AND r.github_repository_id=a.github_repository_id
- WHERE i.workspace_id=$1 AND i.id=$2 AND i.requested_by=$3 AND i.status='completed'
- AND r.status='active' AND r.github_installation_id=a.installation_id`, j.workspace, run, j.user).Scan(&j.repo, &j.installation, &j.name, &j.subject)
-	if errors.Is(err, pgx.ErrNoRows) {
-		respond.Error(w, 404, "issue_missing")
-		return
-	}
+	token, err := h.checkIssueAccess(ctx, &j)
 	if err != nil {
 		h.writeError(w, err)
 		return
 	}
-	token, err := h.auth.GitHubToken(ctx, j.user)
-	if err != nil {
-		h.writeError(w, err)
-		return
-	}
-	repos, err := h.auth.GitHub.Repositories(ctx, token, j.installation)
-	if err != nil {
-		h.writeError(w, err)
-		return
-	}
-	allowed := false
-	for _, repo := range repos {
-		if repo.ID == j.repo && repo.FullName == j.name {
-			allowed = true
-		}
-	}
-	if !allowed || input.Provider == "github" && input.Destination != j.name {
+	if input.Provider == "github" && input.Destination != j.name {
 		h.writeError(w, ErrRepositoryInaccessible)
 		return
+	}
+	if input.Provider == "linear" {
+		input.Destination = strings.ToLower(input.Destination)
 	}
 	var link string
 	args := []any{j.workspace, j.repo, j.subject, input.Provider, input.Destination}
 	// Commit a unique reservation before network I/O. Never automatically retry
 	// a create whose provider may have accepted it before disconnecting.
 	err = pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
-		if err := j.authorize(ctx, tx); err != nil {
+		if err := j.authorizeIssue(ctx, tx); err != nil {
 			return err
-		}
-		var valid bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM investigations i JOIN signals s ON s.id=i.signal_id AND s.workspace_id=i.workspace_id
- WHERE i.workspace_id=$1 AND i.id=$2 AND i.requested_by=$3 AND i.status='completed'
- AND coalesce(i.incident_id,i.signal_id)=$4 AND (i.incident_id IS NULL OR i.incident_id=s.incident_id))`, j.workspace, run, j.user, j.subject).Scan(&valid); err != nil {
-			return err
-		}
-		if !valid {
-			return &Error{409, "issue_missing"}
 		}
 		tag, err := tx.Exec(ctx, `INSERT INTO issue_publications(workspace_id,repository_id,subject,provider,destination,requested_by,investigation_id)
- VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`, append(args, j.user, run)...)
+ SELECT $1,$2,$3,$4,$5,$6,$7 WHERE NOT EXISTS (SELECT 1 FROM issue_publications WHERE `+publicationScope+`) ON CONFLICT DO NOTHING`, append(args, j.user, run)...)
 		if err != nil {
 			return err
 		}
 		if tag.RowsAffected() == 0 {
-			err := tx.QueryRow(ctx, `SELECT coalesce(url,'') FROM issue_publications WHERE workspace_id=$1 AND repository_id=$2 AND subject=$3 AND provider=$4 AND destination=$5 AND requested_by=$6`, append(args, j.user)...).Scan(&link)
+			err := tx.QueryRow(ctx, `SELECT coalesce(url,'') FROM issue_publications WHERE `+publicationScope+` AND requested_by=$6`, append(args, j.user)...).Scan(&link)
 			if err != nil || link == "" {
 				return &Error{409, "issue_reserved"}
 			}
@@ -164,7 +188,6 @@ func (h *Handler) publishIssue(w http.ResponseWriter, r *http.Request) {
 			query = `DELETE FROM issue_publications` + mine
 		} else {
 			params = append(params, link)
-			metadata["url"] = link
 		}
 		tag, err := tx.Exec(cleanup, query, params...)
 		if err != nil {
@@ -278,14 +301,20 @@ func (h *Handler) releaseIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	if input.Provider == "linear" {
+		input.Destination = strings.ToLower(input.Destination)
+	}
+	j := issueTarget{analysisJob: analysisJob{workspace: m.WorkspaceID, user: m.UserID, id: run}}
+	if _, err := h.checkIssueAccess(ctx, &j); err != nil {
+		h.writeError(w, err)
+		return
+	}
 	err := pgx.BeginFunc(ctx, h.service.store.db, func(tx pgx.Tx) error {
-		if _, err := lockAndAuthorize(ctx, tx, m.WorkspaceID, m.UserID, permManageRepositories); err != nil {
+		if err := j.authorizeIssue(ctx, tx); err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `DELETE FROM issue_publications p USING investigations i JOIN repository_analyses a ON a.id=i.analysis_id AND a.workspace_id=i.workspace_id
- WHERE i.workspace_id=$1 AND i.id=$2 AND i.requested_by=$3 AND i.status='completed'
- AND p.workspace_id=i.workspace_id AND p.repository_id=a.github_repository_id AND p.subject=coalesce(i.incident_id,i.signal_id)
- AND p.provider=$4 AND p.destination=$5 AND p.url IS NULL AND p.created_at < now() - interval '2 minutes'`, m.WorkspaceID, run, m.UserID, input.Provider, input.Destination)
+		tag, err := tx.Exec(ctx, `DELETE FROM issue_publications WHERE `+publicationScope+`
+ AND url IS NULL AND created_at < now() - interval '2 minutes'`, j.workspace, j.repo, j.subject, input.Provider, input.Destination)
 		if err != nil {
 			return err
 		}

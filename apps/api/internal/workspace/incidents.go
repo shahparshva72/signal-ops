@@ -156,7 +156,8 @@ func (e *incidentEdit) apply(ctx context.Context, tx pgx.Tx, ws string) error {
 		// to one destination. Where both already went there, the destination's wins.
 		if _, err = tx.Exec(ctx, `UPDATE issue_publications p SET subject=$3 WHERE workspace_id=$1 AND subject=$2 AND NOT EXISTS (
  SELECT 1 FROM issue_publications q WHERE q.workspace_id=p.workspace_id AND q.repository_id=p.repository_id
- AND q.subject=$3 AND q.provider=p.provider AND q.destination=p.destination)`, ws, e.ID, target); err != nil {
+ AND q.subject=$3 AND q.provider=p.provider AND (q.destination=p.destination
+ OR (p.provider='linear' AND lower(q.destination)=lower(p.destination))))`, ws, e.ID, target); err != nil {
 			return err
 		}
 		if _, err = tx.Exec(ctx, `DELETE FROM incidents WHERE workspace_id=$1 AND id=$2`, ws, e.ID); err != nil {

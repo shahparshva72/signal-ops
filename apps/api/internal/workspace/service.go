@@ -466,7 +466,8 @@ func (s service) auditEvents(ctx context.Context, workspaceID, role string, limi
 		args = append(args, id)
 	}
 	args = append(args, limit+1)
-	rows, err := s.store.db.Query(ctx, `SELECT ae.id,ae.event_type,ae.actor_id::text,u.display_name,i.provider_login,ae.metadata,ae.created_at
+	rows, err := s.store.db.Query(ctx, `SELECT ae.id,ae.event_type,ae.actor_id::text,u.display_name,i.provider_login,
+ CASE WHEN ae.event_type='issue_published' THEN ae.metadata - 'url' ELSE ae.metadata END,ae.created_at
 		FROM workspace_audit_events ae LEFT JOIN users u ON u.id=ae.actor_id LEFT JOIN auth_identities i ON i.user_id=ae.actor_id
 		WHERE ae.workspace_id=$1`+conditions+` ORDER BY ae.id DESC LIMIT $`+strconv.Itoa(len(args)), args...)
 	if err != nil {

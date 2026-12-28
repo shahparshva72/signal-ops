@@ -253,8 +253,8 @@ func TestIssueProviderOutcomes(t *testing.T) {
 	if n := f.scalar(`SELECT count(*)::text FROM workspace_audit_events WHERE workspace_id=$1 AND (metadata::text LIKE '%CANARY%' OR metadata::text LIKE '%Reviewed draft%')`, f.ws); n != "0" {
 		t.Fatal("audit metadata holds provider details, the key or the draft")
 	}
-	if f.scalar(`SELECT metadata->>'url' FROM workspace_audit_events WHERE workspace_id=$1 AND event_type='issue_published' ORDER BY created_at DESC LIMIT 1`, f.ws) == "" {
-		t.Fatal("the publication audit event does not name the issue")
+	if f.scalar(`SELECT count(*)::text FROM workspace_audit_events WHERE workspace_id=$1 AND event_type='issue_published' AND metadata ? 'url'`, f.ws) != "0" {
+		t.Fatal("publication link in shared audit metadata")
 	}
 }
 
@@ -435,6 +435,12 @@ func TestIssueDeduplicationScopes(t *testing.T) {
 	if len(others.Issues) != 3 || others.Issues[0].URL != nil || others.Issues[0].Destination != "team/service" {
 		t.Fatalf("another manager's view: %+v", others.Issues)
 	}
+	// Older publication events included the private link.
+	f.exec(`UPDATE workspace_audit_events SET metadata=metadata || jsonb_build_object('url',$2::text) WHERE workspace_id=$1 AND event_type='issue_published'`, f.ws, linearURL)
+	audit := admin.request("GET", f.root+"/audit-events?limit=100", "")
+	if audit.Code != 200 || !strings.Contains(audit.Body.String(), "issue_published") || strings.Contains(audit.Body.String(), linearURL) {
+		t.Fatal("legacy publication audit visibility", audit.Code, audit.Body.String())
+	}
 	// The same repository in another workspace is unrelated.
 	other := createWorkspace(t, f.owner, "Second")
 	root := "/api/workspaces/" + other.ID
@@ -533,6 +539,11 @@ func TestIssueRacesAndRecovery(t *testing.T) {
 				t.Fatal(name, r.Code, f.state())
 			}
 		}
+		f.h.mock.setRepositories(42)
+		if r := f.owner.request("DELETE", f.path, release); r.Code != 403 || f.state() != "github team/service pending" || f.audits("issue_released") != "0" {
+			t.Fatal("release after revocation", r.Code, f.state())
+		}
+		f.h.mock.setRepositories(42, ghub.Repository{ID: 99, FullName: "team/service"})
 		if r := f.owner.request("DELETE", f.path, release); r.Code != 200 || f.state() != "" || f.audits("issue_released") != "1" {
 			t.Fatal("release:", r.Code, f.state())
 		}
@@ -686,5 +697,30 @@ func TestWorkspaceWithIncidentsCanBeDeleted(t *testing.T) {
 	}
 	if n := f.scalar(`SELECT ((SELECT count(*) FROM incidents)+(SELECT count(*) FROM signals)+(SELECT count(*) FROM issue_publications))::text`); n != "0" {
 		t.Fatal("rows left behind:", n)
+	}
+}
+
+func TestLinearDestinationCase(t *testing.T) {
+	f := newIssueFixture(t)
+	upper := strings.ToUpper(teamA)
+	f.answer(func(_ *http.Request, body string) (*http.Response, error) {
+		if !strings.Contains(body, teamA) {
+			t.Error("team UUID was not normalized")
+		}
+		return reply(200, linearOK)
+	})
+	if code, _, link := f.publish(f.owner, f.path, linearIssue(upper)); code != 201 || link != linearURL || f.state() != "linear "+teamA+" "+linearURL {
+		t.Fatal(code, f.state())
+	}
+	for _, stored := range []string{teamA, upper} {
+		f.exec(`UPDATE issue_publications SET destination=$2 WHERE workspace_id=$1`, f.ws, stored)
+		if code, _, link := f.publish(f.owner, f.path, linearIssue(teamA)); code != 200 || link != linearURL || f.linear.Load() != 1 {
+			t.Fatal("duplicate publication", code, f.linear.Load())
+		}
+	}
+	f.exec(`UPDATE issue_publications SET url=NULL,created_at=now()-interval '3 minutes' WHERE workspace_id=$1`, f.ws)
+	release := fmt.Sprintf(`{"provider":"linear","destination":%q,"confirmed":true}`, strings.ToUpper(teamA[:12])+teamA[12:])
+	if r := f.owner.request("DELETE", f.path, release); r.Code != 200 || f.state() != "" {
+		t.Fatal("mixed-case recovery", r.Code, f.state())
 	}
 }
