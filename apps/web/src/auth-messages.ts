@@ -89,6 +89,10 @@ const problems: Record<string, Problem> = {
       "Exa search needs both the gateway URL from Fly's connector page and a search query of up to 240 characters, or neither. The URL looks like http://sprite.internal/v1/gateway/exa/<connection id>.",
     reauthorize: false,
   },
+  invalid_memory_settings: {
+    message: "Select a memory provider and supply a valid Pinecone key on first use.",
+    reauthorize: false,
+  },
   invalid_investigation_settings: {
     message: "Check limits and keep each text field within 4,000 UTF-8 bytes.",
     reauthorize: false,

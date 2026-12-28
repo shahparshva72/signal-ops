@@ -1,6 +1,14 @@
 import { Schema } from "effect";
 
 const Report = Schema.Struct({
+  recall: Schema.optional(
+    Schema.Struct({
+      mode: Schema.Literals(["local", "pinecone", "fallback"]),
+      sources: Schema.Array(
+        Schema.Struct({ id: Schema.String, title: Schema.String, commit: Schema.String }),
+      ),
+    }),
+  ),
   exa_omitted: Schema.optional(Schema.Boolean),
   exa: Schema.optional(
     Schema.NullOr(Schema.Array(Schema.Struct({ title: Schema.String, url: Schema.String }))),
@@ -14,6 +22,7 @@ const Report = Schema.Struct({
 });
 export const InvestigationView = Schema.Struct({
   available: Schema.Boolean,
+  recall: Schema.optional(Schema.Literals(["off", "local", "pinecone"])),
   exa_prefix: Schema.String,
   monitoring: Schema.NullOr(
     Schema.Struct({
@@ -127,4 +136,11 @@ export function monitoringStatus(view: View) {
   if (m.stale) return "Scan overdue";
   if (view.used >= view.settings.daily) return "Daily budget reached";
   return m.last_scan ? "Scanning" : "Waiting for first scan";
+}
+
+export function memoryInput(form: FormData) {
+  const mode = String(form.get("mode") ?? "off");
+  return {
+    recall: { mode, ...(mode === "pinecone" ? { key: String(form.get("key") ?? "").trim() } : {}) },
+  };
 }

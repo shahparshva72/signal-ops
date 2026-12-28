@@ -70,7 +70,10 @@ func (h *Handler) investigations(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, 404, "signal_missing")
 		return
 	}
-	var input investigationSettings
+	var input struct {
+		investigationSettings
+		Recall *memoryPreference `json:"recall"`
+	}
 	if r.Method == http.MethodPut {
 		if !decodeBody(w, r, &input) {
 			return
@@ -79,7 +82,7 @@ func (h *Handler) investigations(w http.ResponseWriter, r *http.Request) {
 			respond.Error(w, 400, "invalid_exa_settings")
 			return
 		}
-		if !input.valid() {
+		if input.Recall == nil && !input.valid() {
 			respond.Error(w, 400, "invalid_investigation_settings")
 			return
 		}
@@ -116,7 +119,14 @@ func (h *Handler) investigations(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return err
 			}
-			body, err := json.Marshal(input)
+			if input.Recall != nil {
+				if err := h.saveMemory(ctx, tx, j, *input.Recall); err != nil {
+					return err
+				}
+				result = map[string]string{"id": id}
+				return auditEvent(ctx, tx, j.workspace, j.user, "incident_memory_updated", map[string]any{"repository_id": j.repo, "mode": input.Recall.Mode})
+			}
+			body, err := json.Marshal(input.investigationSettings)
 			if err != nil {
 				return err
 			}
@@ -154,6 +164,10 @@ func (h *Handler) investigations(w http.ResponseWriter, r *http.Request) {
 			result = map[string]string{"id": job}
 			return err
 		}
+		var mode string
+		if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT mode FROM incident_memory_preferences WHERE workspace_id=$1 AND repository_id=$2 AND user_id=$3 AND installation_id=$4),'off')`, j.workspace, j.repo, j.user, j.installation).Scan(&mode); err != nil {
+			return err
+		}
 		var history json.RawMessage
 		err = tx.QueryRow(ctx, `SELECT coalesce(jsonb_agg(t ORDER BY created_at DESC),'[]') FROM (
  SELECT i.id,i.status,i.failure,i.model,i.commit_sha,a.commit_sha AS memory_sha,i.created_at,i.report,i.automatic
@@ -183,7 +197,7 @@ func (h *Handler) investigations(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 		}
-		result = map[string]any{"exa_prefix": j.exaPrefix(), "monitoring": monitoring, "settings": p, "used": used, "available": investigationEnabled(), "history": history, "head": j.sha, "issues": issues}
+		result = map[string]any{"recall": mode, "exa_prefix": j.exaPrefix(), "monitoring": monitoring, "settings": p, "used": used, "available": investigationEnabled(), "history": history, "head": j.sha, "issues": issues}
 		return nil
 	})
 	if err != nil {

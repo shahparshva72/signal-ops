@@ -109,6 +109,32 @@ func (h *Handler) runInvestigation(parent context.Context, j investigationJob) (
 	if err != nil {
 		return "snapshot_failed"
 	}
+	var mode string
+	var candidates []pastIncident
+	var encrypted []byte
+	err = pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		if err := j.authorize(ctx, tx); err != nil {
+			return err
+		}
+		var err error
+		mode, encrypted, candidates, err = j.recall(ctx, tx)
+		return err
+	})
+	if err != nil {
+		return "access_revoked"
+	}
+	in.Past = localRecall(in.Title, candidates)
+	if mode == "pinecone" && len(candidates) > 0 {
+		mode = "fallback"
+		if cipher, e := h.sourceCipher(); e == nil {
+			if secret, e := cipher.Open(nil, nil, encrypted, j.memoryAAD()); e == nil {
+				if ranked, ok := rerank(ctx, h.pineconeTransport, string(secret), in.Title, candidates); ok {
+					in.Past = ranked
+					mode = "pinecone"
+				}
+			}
+		}
+	}
 	var results []exaResult
 	if p.ExaGateway != "" {
 		results = h.searchExa(ctx, j.analysisJob, p)
@@ -118,18 +144,29 @@ func (h *Handler) runInvestigation(parent context.Context, j investigationJob) (
 	if reason != "" {
 		return reason
 	}
-	if p.ExaGateway != "" {
+	if mode != "off" || p.ExaGateway != "" {
 		var fields map[string]json.RawMessage
 		if json.Unmarshal(report, &fields) != nil {
 			return "invalid_report"
 		}
-		if len(results) > 0 && len(in.External) == 0 {
-			fields["exa_omitted"] = json.RawMessage("true")
+		if mode != "off" {
+			sources := []pastIncident{}
+			for _, item := range in.Past {
+				item.Hypothesis = ""
+				item.Fix = ""
+				sources = append(sources, item)
+			}
+			fields["recall"], _ = json.Marshal(map[string]any{"mode": mode, "sources": sources})
 		}
-		for i := range results {
-			results[i].Text = ""
+		if p.ExaGateway != "" {
+			if len(results) > 0 && len(in.External) == 0 {
+				fields["exa_omitted"] = json.RawMessage("true")
+			}
+			for i := range results {
+				results[i].Text = ""
+			}
+			fields["exa"], _ = json.Marshal(results)
 		}
-		fields["exa"], _ = json.Marshal(results)
 		report, _ = json.Marshal(fields)
 	}
 	if _, err = h.authorizeRevision(ctx, &j.analysisJob); err != nil {
