@@ -14,6 +14,8 @@ const View = Schema.Struct({
   enabled: Schema.Boolean,
   profiles: Schema.Array(Schema.String),
   binding: Schema.Struct({
+    evidence_service: Schema.optional(Schema.String),
+    evidence_environment: Schema.optional(Schema.String),
     profile: Schema.String,
     tool: Schema.String,
     tools: Schema.Array(Schema.String),
@@ -144,6 +146,12 @@ function Panel({ path, onIngest }: { path: string; onIngest: () => void }) {
           {binding.profile ? (
             <p>
               {binding.profile} · {binding.tool || "No tool selected"} ·{" "}
+              {binding.evidence_service && (
+                <span>
+                  Investigation lookup · {binding.evidence_service} / {binding.evidence_environment}{" "}
+                  ·{" "}
+                </span>
+              )}
               {binding.next ? "Next run " + formatTime(binding.next) : "Manual only"}
             </p>
           ) : null}
@@ -172,6 +180,8 @@ function Panel({ path, onIngest }: { path: string; onIngest: () => void }) {
                     update({
                       action: "save",
                       approved: form.has("approved"),
+                      evidence_service: String(form.get("evidence_service") ?? "").trim(),
+                      evidence_environment: String(form.get("evidence_environment") ?? "").trim(),
                       tool: form.get("tool"),
                       minutes: Number(form.get("minutes")),
                       items: form.get("items"),
@@ -237,6 +247,34 @@ function Panel({ path, onIngest }: { path: string; onIngest: () => void }) {
                     ))}
                   </select>
                 </label>
+                {binding.profile.startsWith("workspace:") ? (
+                  <fieldset className="grid gap-2 rounded border p-3">
+                    <legend>Investigation access · optional</legend>
+                    <p className={muted}>
+                      Enter both values to authorize your investigations to use this tool. Map
+                      service, environment and timestamp. Use a read-only credential and a tool
+                      declaring readOnlyHint. Leave both blank to revoke access on save.
+                    </p>
+                    <label>
+                      Exact service
+                      <input
+                        className={field}
+                        name="evidence_service"
+                        maxLength={128}
+                        pattern="[A-Za-z0-9_.\-]+"
+                      />
+                    </label>
+                    <label>
+                      Exact environment
+                      <input
+                        className={field}
+                        name="evidence_environment"
+                        maxLength={128}
+                        pattern="[A-Za-z0-9_.\-]+"
+                      />
+                    </label>
+                  </fieldset>
+                ) : null}
                 <label>
                   <input type="checkbox" required name="approved" /> I reviewed the selected tool
                   and approve read-only execution with these arguments.

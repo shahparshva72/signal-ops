@@ -664,6 +664,20 @@ The report shows which matches fit after current evidence and code. Claude recei
 
 Wait for the minute scheduler and open the critical incident’s investigation. Look for **Automatic**, then **Evidence from other sources** and **Same service and release**. Compare the diagnosis with the pinned source lines before reviewing the draft. Leave publication unchecked. These synthetic events demonstrate matching, not an actual outage.
 
+### Read-only MCP evidence and investigation timeline
+
+Apply migration 15. Both the repository and the managed connection must opt in. Existing connections and legacy profiles stay off.
+
+1. Under **Integrations → Manage in Sprites**, use a workspace connection with a provider-enforced read-only credential. Discover a trusted tool, review its fixed arguments, then map `id`, `title`, `service`, `environment` and an RFC 3339 `timestamp`. Limit the upstream result to 100 rows. Keep sensitive data out of mapped titles.
+2. In **Investigation access**, enter the exact service and environment, such as `checkout` and `demo`. Review the tool and save. To revoke access, save the mapping again with both fields blank. Pausing scheduled ingestion alone does not revoke investigation access.
+3. As the same manager, set **Investigation settings → Read-only MCP lookup** to 5–60 seconds, at most half the investigation timeout. Set zero to disable. Use the webhook walkthrough above, then open the investigation timeline to check the lookup outcome and evidence.
+
+On manual and automatic investigations the worker matches the triggering signal to this manager’s approved connections in the same workspace and repository. It skips the triggering source and chooses at most one match in source ID order. Only the saved arguments are used. Neither model output nor signal text can choose a command, URL or argument. The Sprite rechecks the tool catalog for a single matching tool with `readOnlyHint: true` and no affirmative destructive hint. Annotations rely on the server telling the truth. Use read-only provider permissions to enforce that boundary.
+
+The lookup shares MCP concurrency and daily limits. An admitted attempt costs one MCP run even if it fails. Execution uses at most half the remaining investigation time up to the configured budget. Sprite deletion has a separate cleanup deadline. Missing approvals, quota, tool failures and timeouts leave the investigation able to continue. Up to three matching titles and observation times within 30 minutes can enter the prompt. Results do not create new signals. The timeline records completed stages, match counts and the diagnosis start, including when a later step fails.
+
+For an optional paid Sprite smoke test, export `SPRITES_TOKEN` and run `SIGNALOPS_LIVE_MCP=1 go test -count=1 ./apps/api/internal/workspace -run '^TestLiveReadOnlyBridge$'`. It starts a synthetic read-only MCP server inside a disposable Sprite. Rolling back migration 15 drops lookup approvals, investigation timelines and evidence-specific MCP run rows. Daily usage and audit records remain.
+
 ### Persistent incident memory
 
 Apply migrations through 14 and open **AI investigation → My incident memory**.

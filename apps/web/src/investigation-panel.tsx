@@ -23,6 +23,27 @@ function Report({ run, repo, head }: { run: View["history"][number]; repo: strin
       {run.commit_sha !== run.memory_sha ? <p>Memory is from a different revision.</p> : null}
       {run.commit_sha !== head ? <p>The repository has changed since this run.</p> : null}
       {run.failure ? <p role="alert">{failures[run.failure] ?? "Investigation failed."}</p> : null}
+      {run.timeline || run.started_at ? (
+        <section className="space-y-2">
+          <h5 className="font-semibold">Investigation timeline</h5>
+          <ol className="space-y-2 border-l border-emerald-800/30 pl-3 text-sm">
+            <li>Queued · {formatTime(run.created_at)}</li>
+            {run.started_at && <li>Started · {formatTime(run.started_at)}</li>}
+            {run.timeline?.map((item) => (
+              <li key={item.stage} className="break-words">
+                <strong>{item.stage}</strong> · {item.detail}
+                <div className={muted}>{formatTime(item.at)}</div>
+              </li>
+            ))}
+            {run.finished_at && (
+              <li>
+                {run.status === "completed" ? "Completed" : "Failed"} ·{" "}
+                {formatTime(run.finished_at)}
+              </li>
+            )}
+          </ol>
+        </section>
+      ) : null}
       {report ? (
         <>
           {report.gather ? (
@@ -30,11 +51,11 @@ function Report({ run, repo, head }: { run: View["history"][number]; repo: strin
               <h5 className="font-semibold">Evidence from other sources</h5>
               <p className={muted}>
                 {report.gather.found === 0
-                  ? "No matching signals within 30 minutes."
+                  ? "No matching observations to supply."
                   : report.gather.supplied.length +
                     " of " +
                     report.gather.found +
-                    " matches supplied to Claude. These incidents remain separate."}
+                    " matches supplied to Claude."}
               </p>
               <ul className="space-y-2">
                 {report.gather.supplied.map((item) => (
@@ -348,6 +369,26 @@ export function InvestigationPanel({ scope, repo }: { scope: string; repo: strin
                   For manual and automatic runs, send Claude up to three matching signal summaries
                   from separate incidents in this repository and environment within 30 minutes. Uses
                   stored signals only.
+                </p>
+              </fieldset>
+              <fieldset className="min-w-0 space-y-2 rounded border p-3">
+                <legend>Read-only MCP lookup</legend>
+                <label>
+                  Execution budget (seconds)
+                  <input
+                    type="number"
+                    name="mcp_seconds"
+                    min={0}
+                    max={60}
+                    defaultValue={p.mcp_seconds ?? 0}
+                    className={field}
+                  />
+                </label>
+                <p className={muted}>
+                  0 disables lookups. Choose 5–60 seconds, at most half the investigation timeout.
+                  Each run may use one approved tool matching the service and environment, charged
+                  to MCP limits. Approve tools in Integrations. Up to three recent results go to
+                  Claude.
                 </p>
               </fieldset>
               <fieldset className="min-w-0 space-y-2 rounded border p-3">

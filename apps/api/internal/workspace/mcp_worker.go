@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -21,7 +22,10 @@ var validTool = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,128}$`)
 // Standard trust-store variables that package managers and runtimes read.
 const trustVariables = `['SSL_CERT_FILE', 'REQUESTS_CA_BUNDLE', 'CURL_CA_BUNDLE', 'PIP_CERT', 'NODE_EXTRA_CA_CERTS']`
 
-type mcpRun struct{ id, ws, source, actor, action string }
+type mcpRun struct {
+	id, ws, source, actor, action string
+	evidence                      *liveEvidence
+}
 
 // Jobs are claimed atomically across API replicas. No transaction spans Sprite I/O.
 func (h *Handler) RunMCP(ctx context.Context) {
@@ -94,11 +98,23 @@ func (j mcpRun) check(ctx context.Context, tx pgx.Tx) error {
 	if j.actor == "" {
 		return errConfig
 	}
-	if _, err := lockAndAuthorize(ctx, tx, j.ws, j.actor, permManageRepositories); err != nil {
+	if j.evidence != nil {
+		e := j.evidence
+		if err := e.job.authorize(ctx, tx); err != nil {
+			return err
+		}
+		var ok bool
+		if err := tx.QueryRow(ctx, `SELECT true FROM mcp_bindings b JOIN workspace_repositories r ON r.workspace_id=b.workspace_id
+ JOIN investigations i ON i.workspace_id=r.workspace_id AND i.settings=r.investigation_settings
+ WHERE b.workspace_id=$1 AND b.source_id=$2 AND b.manager_id=$3 AND r.github_repository_id=$4 AND i.id=$5 AND i.status='running'
+ AND b.tool=$6 AND b.evidence_service=$7 AND b.evidence_environment=$8`, j.ws, j.source, j.actor, e.job.repo, e.job.id, e.tool, e.service, e.environment).Scan(&ok); err != nil {
+			return err
+		}
+	} else if _, err := lockAndAuthorize(ctx, tx, j.ws, j.actor, permManageRepositories); err != nil {
 		return err
 	}
 	var allowed bool
-	return tx.QueryRow(ctx, `SELECT true FROM mcp_runs j JOIN signal_sources s ON s.id=j.source_id
+	return tx.QueryRow(ctx, `SELECT true FROM mcp_runs j JOIN signal_sources s ON s.id=j.source_id AND s.workspace_id=j.workspace_id
  JOIN workspace_repositories r ON r.workspace_id=j.workspace_id AND r.github_repository_id=s.repository_id
  WHERE j.id=$1 AND j.workspace_id=$2 AND s.kind='mcp' AND r.status='active' AND j.status='running'
  FOR SHARE OF r,s FOR UPDATE OF j`, j.id, j.ws).Scan(&allowed)
@@ -137,7 +153,10 @@ func (h *Handler) executeMCP(ctx context.Context, j mcpRun) string {
 	if !ok || !bytes.Equal(hash, p.hash()) || (!discover && (tool == "" || (settings.Connection == nil && !slices.Contains(p.Tools, tool)))) {
 		return "profile_changed"
 	}
-	program := mcpProgram(p, settings, tool, discover)
+	if j.evidence != nil && settings.Connection == nil {
+		return "policy_denied"
+	}
+	program := buildMCPProgram(p, settings, tool, discover, j.evidence != nil)
 	out, err := h.execution.Execute(ctx, program, p.Domains...)
 	if err != nil {
 		if errors.Is(err, errDestination) {
@@ -196,12 +215,28 @@ func (h *Handler) executeMCP(ctx context.Context, j mcpRun) string {
 				return err
 			}
 		}
-		for _, e := range events {
-			if err := recordSignal(ctx, tx, j.ws, j.source, e); err != nil {
-				return err
+		if j.evidence != nil {
+			policy, err := readPolicy(ctx, tx)
+			if err != nil || policy.permits(settings.Connection) != nil {
+				return errConfig
+			}
+			for _, event := range events {
+				if settings.Token != "" && strings.Contains(event.Title, settings.Token) {
+					return errConfig
+				}
+			}
+			j.evidence.filter(events)
+		} else {
+			for _, e := range events {
+				if err := recordSignal(ctx, tx, j.ws, j.source, e); err != nil {
+					return err
+				}
 			}
 		}
 		count := len(events) + len(catalog)
+		if j.evidence != nil {
+			count = len(j.evidence.matches)
+		}
 		if _, err := tx.Exec(ctx, `UPDATE mcp_runs SET status='completed',records=$3,finished_at=now() WHERE workspace_id=$1 AND id=$2`, j.ws, j.id, count); err != nil {
 			return err
 		}
@@ -216,7 +251,10 @@ func (h *Handler) executeMCP(ctx context.Context, j mcpRun) string {
 // Only the connector-specific token travels to the Sprite. The API receives
 // normalized records on stdout, so no callback URL or ingestion key is needed.
 func mcpProgram(p mcpProfile, s mcpSettings, tool string, discover bool) []byte {
-	config := map[string]any{"tool": tool, "arguments": s.Arguments, "items": s.Items, "fields": s.Fields}
+	return buildMCPProgram(p, s, tool, discover, false)
+}
+func buildMCPProgram(p mcpProfile, s mcpSettings, tool string, discover, readOnly bool) []byte {
+	config := map[string]any{"require_read_only": readOnly, "tool": tool, "arguments": s.Arguments, "items": s.Items, "fields": s.Fields}
 	if p.URL != "" {
 		config["url"] = p.URL
 	} else {

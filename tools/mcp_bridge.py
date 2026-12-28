@@ -111,16 +111,24 @@ async def collect(config, *, discover=False):
             streams = await stack.enter_async_context(stdio_client(server))
         session = await stack.enter_async_context(ClientSession(streams[0], streams[1]))
         await session.initialize()
-        if discover:
+        if discover or config.get("require_read_only"):
             names = []
             cursor = None
             for _ in range(10):
                 page = await session.list_tools(cursor=cursor)
-                names.extend(tool.name for tool in page.tools)
+                names.extend(page.tools)
                 cursor = page.nextCursor
                 if not cursor:
-                    return names
-            raise ValueError("tool catalog exceeds ten pages")
+                    break
+            else:
+                raise ValueError("tool catalog exceeds ten pages")
+            if discover:
+                return [tool.name for tool in names]
+            matches = [tool.annotations for tool in names if tool.name == config["tool"]]
+            if (len(matches) != 1 or matches[0] is None
+                    or matches[0].readOnlyHint is not True
+                    or matches[0].destructiveHint is True):
+                raise ValueError("requires one explicitly read-only tool")
         result = await session.call_tool(config["tool"], config.get("arguments", {}))
         if result.isError:
             raise RuntimeError("tool failed")
