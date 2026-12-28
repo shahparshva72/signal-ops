@@ -3,7 +3,7 @@ import { Schema } from "effect";
 const Report = Schema.Struct({
   recall: Schema.optional(
     Schema.Struct({
-      mode: Schema.Literals(["local", "pinecone", "fallback"]),
+      mode: Schema.Literals(["local", "sprites", "pinecone", "fallback"]),
       sources: Schema.Array(
         Schema.Struct({ id: Schema.String, title: Schema.String, commit: Schema.String }),
       ),
@@ -22,8 +22,9 @@ const Report = Schema.Struct({
 });
 export const InvestigationView = Schema.Struct({
   available: Schema.Boolean,
-  recall: Schema.optional(Schema.Literals(["off", "local", "pinecone"])),
+  recall: Schema.optional(Schema.Literals(["off", "local", "sprites", "pinecone"])),
   exa_prefix: Schema.String,
+  pinecone_prefix: Schema.optional(Schema.String),
   monitoring: Schema.NullOr(
     Schema.Struct({
       owner: Schema.String,
@@ -141,6 +142,16 @@ export function monitoringStatus(view: View) {
 export function memoryInput(form: FormData) {
   const mode = String(form.get("mode") ?? "off");
   return {
-    recall: { mode, ...(mode === "pinecone" ? { key: String(form.get("key") ?? "").trim() } : {}) },
+    recall: {
+      mode,
+      ...(mode === "sprites"
+        ? {
+            gateway: String(form.get("gateway") ?? "")
+              .trim()
+              .replace(/\/rerank$|\/$/, ""),
+          }
+        : {}),
+      ...(mode === "pinecone" ? { key: String(form.get("key") ?? "").trim() } : {}),
+    },
   };
 }

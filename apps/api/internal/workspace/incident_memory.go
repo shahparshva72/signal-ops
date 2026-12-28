@@ -15,8 +15,9 @@ import (
 )
 
 type memoryPreference struct {
-	Mode string `json:"mode"`
-	Key  string `json:"key,omitempty"`
+	Gateway string `json:"gateway,omitempty"`
+	Mode    string `json:"mode"`
+	Key     string `json:"key,omitempty"`
 }
 
 func (j analysisJob) memoryAAD() []byte {
@@ -25,6 +26,9 @@ func (j analysisJob) memoryAAD() []byte {
 
 func (h *Handler) saveMemory(ctx context.Context, tx pgx.Tx, j analysisJob, p memoryPreference) error {
 	invalid := &Error{400, "invalid_memory_settings"}
+	if p.Mode != "sprites" && p.Gateway != "" || p.Mode != "pinecone" && p.Key != "" {
+		return invalid
+	}
 	if p.Mode == "off" {
 		_, err := tx.Exec(ctx, `DELETE FROM incident_memory_preferences WHERE workspace_id=$1 AND repository_id=$2 AND user_id=$3`, j.workspace, j.repo, j.user)
 		return err
@@ -32,10 +36,19 @@ func (h *Handler) saveMemory(ctx context.Context, tx pgx.Tx, j analysisJob, p me
 	var encrypted []byte
 	switch p.Mode {
 	case "local":
+	case "sprites":
+		if !pineconeGateway.MatchString(p.Gateway) {
+			return invalid
+		}
+		cipher, err := h.sourceCipher()
+		if err != nil {
+			return err
+		}
+		encrypted = cipher.Seal(nil, nil, []byte(p.Gateway), append(j.memoryAAD(), ":sprites"...))
 	case "pinecone":
 		if p.Key == "" {
 			// A blank input keeps this user's key only on the same installation.
-			tag, err := tx.Exec(ctx, `UPDATE incident_memory_preferences SET mode='pinecone' WHERE workspace_id=$1 AND repository_id=$2 AND user_id=$3 AND installation_id=$4 AND credential IS NOT NULL`, j.workspace, j.repo, j.user, j.installation)
+			tag, err := tx.Exec(ctx, `UPDATE incident_memory_preferences SET mode='pinecone' WHERE workspace_id=$1 AND repository_id=$2 AND user_id=$3 AND installation_id=$4 AND mode='pinecone' AND credential IS NOT NULL`, j.workspace, j.repo, j.user, j.installation)
 			if err != nil {
 				return err
 			}
@@ -130,13 +143,18 @@ func localRecall(title string, items []pastIncident) []pastIncident {
 	return matches[:min(len(matches), 3)]
 }
 
-func rerank(ctx context.Context, transport http.RoundTripper, key, title string, items []pastIncident) ([]pastIncident, bool) {
+func rankRequest(title string, items []pastIncident) []byte {
 	docs := make([]map[string]string, len(items))
 	for i, r := range items {
 		docs[i] = map[string]string{"text": r.Title}
 	}
 	n := min(3, len(items))
 	body, _ := json.Marshal(map[string]any{"model": "bge-reranker-v2-m3", "query": prefix(title, 240), "documents": docs, "top_n": n, "return_documents": false})
+	return body
+}
+
+func rerank(ctx context.Context, transport http.RoundTripper, key, title string, items []pastIncident) ([]pastIncident, bool) {
+	body := rankRequest(title, items)
 	req, err := http.NewRequestWithContext(ctx, "POST", "https://api.pinecone.io/rerank", bytes.NewReader(body))
 	if err != nil {
 		return nil, false
@@ -154,12 +172,20 @@ func rerank(ctx context.Context, transport http.RoundTripper, key, title string,
 		return nil, false
 	}
 	raw, err := io.ReadAll(io.LimitReader(res.Body, 32769))
+	if err != nil {
+		return nil, false
+	}
+	return rankResponse(raw, items)
+}
+
+func rankResponse(raw []byte, items []pastIncident) ([]pastIncident, bool) {
+	n := min(3, len(items))
 	var result struct {
 		Data []struct {
 			Index *int `json:"index"`
 		} `json:"data"`
 	}
-	if err != nil || len(raw) > 32768 || json.Unmarshal(raw, &result) != nil || len(result.Data) != n {
+	if len(raw) > 32768 || json.Unmarshal(raw, &result) != nil || len(result.Data) != n {
 		return nil, false
 	}
 	seen := map[int]bool{}

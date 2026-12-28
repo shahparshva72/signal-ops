@@ -143,7 +143,7 @@ func (p spriteProvider) Execute(ctx context.Context, program []byte, domains ...
 	if p.namePrefix == "" {
 		defer destroy()
 	} else {
-		// Only the dedicated search Sprite has a custom prefix. Wait for normal
+		// Only dedicated connector Sprites have custom prefixes. Wait for normal
 		// deletion, but let a slow DELETE finish on its independent cleanup deadline.
 		defer func() {
 			done := make(chan struct{})

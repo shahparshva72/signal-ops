@@ -90,7 +90,7 @@ const problems: Record<string, Problem> = {
     reauthorize: false,
   },
   invalid_memory_settings: {
-    message: "Select a memory provider and supply a valid Pinecone key on first use.",
+    message: "Check your Fly Pinecone gateway URL or supply a valid key for direct mode.",
     reauthorize: false,
   },
   invalid_investigation_settings: {

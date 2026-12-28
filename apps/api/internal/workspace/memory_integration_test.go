@@ -101,3 +101,16 @@ func TestAutomaticMemoryWithPinecone(t *testing.T) {
 		t.Fatal("missing fallback")
 	}
 }
+
+func TestSpriteMemorySettings(t *testing.T) {
+	f := newWatchFixture(t)
+	f.put(`{"recall":{"mode":"sprites","gateway":"http://sprite.internal/v1/gateway/pinecone/conn_canary"}}`)
+	if r := f.owner.request("GET", f.url, ""); r.Code != 200 || strings.Contains(r.Body.String(), "conn_canary") || !strings.Contains(r.Body.String(), `"recall":"sprites"`) {
+		t.Fatal("settings response")
+	}
+	for _, body := range []string{`{"mode":"pinecone"}`, `{"mode":"sprites","gateway":"https://example.org"}`, `{"mode":"sprites","key":"secret"}`} {
+		if r := f.owner.request("PUT", f.url, `{"recall":`+body+`}`); r.Code != 400 {
+			t.Fatal(r.Code)
+		}
+	}
+}

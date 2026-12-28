@@ -197,7 +197,7 @@ func (h *Handler) investigations(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 		}
-		result = map[string]any{"recall": mode, "exa_prefix": j.exaPrefix(), "monitoring": monitoring, "settings": p, "used": used, "available": investigationEnabled(), "history": history, "head": j.sha, "issues": issues}
+		result = map[string]any{"pinecone_prefix": j.pineconePrefix(), "recall": mode, "exa_prefix": j.exaPrefix(), "monitoring": monitoring, "settings": p, "used": used, "available": investigationEnabled(), "history": history, "head": j.sha, "issues": issues}
 		return nil
 	})
 	if err != nil {

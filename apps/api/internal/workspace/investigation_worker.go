@@ -124,13 +124,25 @@ func (h *Handler) runInvestigation(parent context.Context, j investigationJob) (
 		return "access_revoked"
 	}
 	in.Past = localRecall(in.Title, candidates)
-	if mode == "pinecone" && len(candidates) > 0 {
+	if (mode == "pinecone" || mode == "sprites") && len(candidates) > 0 {
+		provider := mode
 		mode = "fallback"
+		aad := j.memoryAAD()
+		if provider == "sprites" {
+			aad = append(aad, ":sprites"...)
+		}
 		if cipher, e := h.sourceCipher(); e == nil {
-			if secret, e := cipher.Open(nil, nil, encrypted, j.memoryAAD()); e == nil {
-				if ranked, ok := rerank(ctx, h.pineconeTransport, string(secret), in.Title, candidates); ok {
+			if secret, e := cipher.Open(nil, nil, encrypted, aad); e == nil {
+				var ranked []pastIncident
+				var ok bool
+				if provider == "sprites" {
+					ranked, ok = h.spriteRank(ctx, j.analysisJob, string(secret), in.Title, candidates)
+				} else {
+					ranked, ok = rerank(ctx, h.pineconeTransport, string(secret), in.Title, candidates)
+				}
+				if ok {
 					in.Past = ranked
-					mode = "pinecone"
+					mode = provider
 				}
 			}
 		}

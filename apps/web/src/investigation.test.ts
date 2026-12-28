@@ -141,6 +141,11 @@ test("memory provider opt-in never sends a stale Pinecone key to local mode", ()
   assert.deepEqual(memoryInput(f), { recall: { mode: "off" } });
   f.set("mode", "pinecone");
   assert.deepEqual(memoryInput(f), { recall: { mode: "pinecone", key: "test-key" } });
+  f.set("mode", "sprites");
+  f.set("gateway", "http://sprite.internal/v1/gateway/pinecone/conn_test/rerank");
+  assert.deepEqual(memoryInput(f), {
+    recall: { mode: "sprites", gateway: "http://sprite.internal/v1/gateway/pinecone/conn_test" },
+  });
   f.set("mode", "local");
   assert.deepEqual(memoryInput(f), { recall: { mode: "local" } });
 });

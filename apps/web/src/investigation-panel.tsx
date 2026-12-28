@@ -33,7 +33,9 @@ function Report({ run, repo, head }: { run: View["history"][number]; repo: strin
                   ? "Local (Pinecone unavailable)"
                   : report.recall.mode === "local"
                     ? "Local"
-                    : "Pinecone"}
+                    : report.recall.mode === "sprites"
+                      ? "Pinecone via Sprites"
+                      : "Pinecone direct"}
               </h5>
               {report.recall.sources.length ? (
                 <>
@@ -130,10 +132,12 @@ function Report({ run, repo, head }: { run: View["history"][number]; repo: strin
 }
 
 function MemoryForm({
+  prefix,
   saved,
   busy,
   save,
 }: {
+  prefix: string;
   saved: string;
   busy: boolean;
   save: (body: ReturnType<typeof memoryInput>) => void;
@@ -143,7 +147,13 @@ function MemoryForm({
     <details className="rounded border border-emerald-950/20 p-3">
       <summary className="cursor-pointer font-medium">
         My incident memory ·{" "}
-        {saved === "pinecone" ? "Pinecone" : saved === "local" ? "Local" : "Off"}
+        {saved === "sprites"
+          ? "Pinecone via Sprites"
+          : saved === "pinecone"
+            ? "Pinecone"
+            : saved === "local"
+              ? "Local"
+              : "Off"}
       </summary>
       <form
         className="grid gap-3 pt-4"
@@ -155,8 +165,8 @@ function MemoryForm({
       >
         <p className={muted}>
           Use up to three of your previous investigations for this repository in manual and
-          automatic reports. Local matching runs on the server. Switching to local or off removes
-          your saved Pinecone key.
+          automatic reports. Local matching runs on the server. Changing providers removes your
+          saved Pinecone key.
         </p>
         <label className="grid gap-1">
           Previous reports
@@ -168,9 +178,34 @@ function MemoryForm({
           >
             <option value="off">Off</option>
             <option value="local">Local · shared title words</option>
-            <option value="pinecone">Pinecone · semantic reranking</option>
+            <option value="sprites">Pinecone via Fly Sprites</option>
+            <option value="pinecone">Pinecone direct</option>
           </select>
         </label>
+        {mode === "sprites" ? (
+          <>
+            <p className={muted}>
+              In Fly → Sprites → Connectors, add Pinecone and grant only this personal Sprite name
+              prefix. Keep the API key in Fly.
+            </p>
+            <code className="break-all">{prefix}</code>
+            <label className="grid gap-1">
+              Pinecone gateway URL
+              <input
+                type="url"
+                name="gateway"
+                required
+                className={field}
+                placeholder="http://sprite.internal/v1/gateway/pinecone/…"
+              />
+            </label>
+            <p className={muted}>
+              The current and up to 20 previous titles go to a dedicated Sprite and Pinecone. Titles
+              may be sensitive. Charges may apply. If reranking is unavailable, matching runs
+              locally.
+            </p>
+          </>
+        ) : null}
         {mode === "pinecone" ? (
           <>
             <p className={muted}>
@@ -260,6 +295,7 @@ export function InvestigationPanel({ scope, repo }: { scope: string; repo: strin
             </section>
           ) : null}
           <MemoryForm
+            prefix={data.pinecone_prefix ?? ""}
             key={scope + data.recall}
             saved={data.recall ?? "off"}
             busy={busy}
