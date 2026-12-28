@@ -145,6 +145,11 @@ func (h *Handler) publishIssue(w http.ResponseWriter, r *http.Request) {
 	cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	err = pgx.BeginFunc(cleanup, db, func(tx pgx.Tx) error {
+		// Match admission lock order before touching the reservation and audit FKs.
+		// Record the external outcome even if the manager lost access in flight.
+		if _, err := tx.Exec(cleanup, "SELECT id FROM workspaces WHERE id=$1 FOR UPDATE", j.workspace); err != nil {
+			return err
+		}
 		action := "issue_published"
 		query := `UPDATE issue_publications SET url=$7 WHERE workspace_id=$1 AND repository_id=$2 AND subject=$3 AND provider=$4 AND destination=$5 AND investigation_id=$6`
 		params := append(args, run)
