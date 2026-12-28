@@ -67,6 +67,11 @@ func (h *Handler) scanWatch(ctx context.Context) error {
 	if !investigationEnabled() {
 		return nil
 	}
+	// Record the start time so a scan already underway at opt-in never counts.
+	var started time.Time
+	if err := h.service.store.db.QueryRow(ctx, "SELECT clock_timestamp()").Scan(&started); err != nil {
+		return err
+	}
 	rows, err := h.service.store.db.Query(ctx, watchCandidates)
 	if err != nil {
 		return err
@@ -80,7 +85,9 @@ func (h *Handler) scanWatch(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	var first error
+	// An empty scan is still a heartbeat. A telemetry failure must not prevent admission.
+	_, first := h.service.store.db.Exec(ctx, `INSERT INTO investigation_scheduler(scanned_at) VALUES($1)
+ ON CONFLICT(singleton) DO UPDATE SET scanned_at=greatest(investigation_scheduler.scanned_at,excluded.scanned_at)`, started)
 	for _, c := range candidates {
 		if ctx.Err() != nil {
 			return ctx.Err()

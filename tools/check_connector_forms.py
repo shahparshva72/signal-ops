@@ -74,6 +74,7 @@ with sync_playwright() as p:
             instructions="",
         ),
         available=True,
+        monitoring=None,
         used=0,
         head="a" * 40,
         history=[],
@@ -159,6 +160,7 @@ with sync_playwright() as p:
                         history=[
                             dict(
                                 id="j",
+                                automatic=False,
                                 model="sonnet",
                                 created_at="2026-12-01",
                                 commit_sha="a" * 40,

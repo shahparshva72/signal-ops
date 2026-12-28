@@ -2,7 +2,7 @@ import { IssueEditor } from "./issue-editor.tsx";
 import { useEffect } from "react";
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { investigationsFor, investigateFor } from "./atoms.ts";
-import { failures, runState, settingsInput, type View } from "./investigation.ts";
+import { failures, monitoringStatus, runState, settingsInput, type View } from "./investigation.ts";
 import { resultProblem } from "./auth-messages.ts";
 import { field, formatTime, muted, ProblemNote } from "./ui.tsx";
 
@@ -106,6 +106,30 @@ export function InvestigationPanel({ scope, repo }: { scope: string; repo: strin
             repository. Claude receives this context through a disposable Sprite. Review all
             suggestions before acting.
           </p>
+          {data.monitoring ? (
+            <section
+              aria-label="Monitoring status"
+              className="space-y-1 rounded border border-emerald-950/20 p-3 text-sm break-words"
+            >
+              <h5 className="font-semibold">
+                {monitoringStatus(data)} ·{" "}
+                {p.watch === "critical" ? "Critical only" : "Errors and critical"}
+              </h5>
+              <p>
+                Managed by @{data.monitoring.owner} since {formatTime(data.monitoring.since)}
+              </p>
+              <p className={muted}>
+                Last scheduler scan ·{" "}
+                {data.monitoring.last_scan
+                  ? formatTime(data.monitoring.last_scan)
+                  : "None since activation"}
+              </p>
+              <p className={muted}>
+                Refresh history to update. A scan checks for eligible incidents and does not
+                guarantee a report.
+              </p>
+            </section>
+          ) : null}
           <details open={!p.enabled} className="rounded border border-emerald-950/20 p-3">
             <summary className="cursor-pointer font-medium">Investigation settings</summary>
             <form
@@ -231,7 +255,8 @@ export function InvestigationPanel({ scope, repo }: { scope: string; repo: strin
               className="space-y-3 border-t border-emerald-950/20 pt-3"
             >
               <summary className="cursor-pointer">
-                {run.status} · {run.model} · {formatTime(run.created_at)}
+                {run.automatic ? "Automatic" : "Manual"} · {run.status} · {run.model} ·{" "}
+                {formatTime(run.created_at)}
               </summary>
               <Report run={run} repo={repo} head={data.head} />
               {run.report ? (
