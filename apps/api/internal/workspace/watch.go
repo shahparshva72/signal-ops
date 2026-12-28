@@ -33,6 +33,14 @@ const watchCandidates = `SELECT r.workspace_id::text,r.github_repository_id,r.gi
  AND NOT EXISTS (SELECT 1 FROM investigation_usage u WHERE u.workspace_id=w.id
  AND u.day=(now() AT TIME ZONE 'UTC')::date AND u.runs>=w.investigation_limit)`
 
+// A manager who loses the role takes their monitoring with them. Regaining
+// the role does not bring it back: they opt in again by saving the settings.
+func stopWatch(ctx context.Context, tx pgx.Tx, workspace, user string) error {
+	_, err := tx.Exec(ctx, `UPDATE workspace_repositories SET watch_user=NULL,watch_since=NULL,watch_level=NULL
+ WHERE workspace_id=$1 AND watch_user=$2`, workspace, user)
+	return err
+}
+
 type watchCandidate struct {
 	job              analysisJob
 	settings         []byte

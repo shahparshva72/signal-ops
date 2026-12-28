@@ -636,7 +636,12 @@ Apply migration 11. Under **Investigation settings**, enable AI and set
 **Always-on investigations** to critical only or errors and critical. All
 connectors use normalized signal severity. The default is manual only.
 Saving starts a new monitoring window under the manager who saved the settings.
-Choose Off and save to stop scheduling. Existing runs still count against the budget.
+The same manager saving the same level again, for example to raise the daily
+limit, keeps the window, so incidents waiting for budget still run. A new level
+or a different manager starts a new window. Monitoring stops when that manager
+is removed or loses the owner or admin role, and stays off until a manager saves
+the settings again. Choose Off and save to stop scheduling. Existing runs still
+count against the budget.
 
 Every minute the API considers one qualifying open incident per repository,
 prioritizing critical signals. Incidents must have been created after saving

@@ -290,6 +290,11 @@ func (s service) changeRole(ctx context.Context, workspaceID, actorID, targetID,
 		if err := auditEvent(ctx, tx, workspaceID, actorID, "member_role_changed", map[string]any{"user_id": targetID, "login": target.Login, "from": target.Role, "to": role}); err != nil {
 			return Member{}, err
 		}
+		if !roleCan(role, permManageRepositories) {
+			if err := stopWatch(ctx, tx, workspaceID, targetID); err != nil {
+				return Member{}, err
+			}
+		}
 		target.Role = role
 	}
 	return target, tx.Commit(ctx)
@@ -317,6 +322,9 @@ func (s service) removeMember(ctx context.Context, workspaceID, actorID, targetI
 		return ErrLastOwner
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM workspace_members WHERE workspace_id=$1 AND user_id=$2`, workspaceID, targetID); err != nil {
+		return err
+	}
+	if err := stopWatch(ctx, tx, workspaceID, targetID); err != nil {
 		return err
 	}
 	eventType := "member_removed"
