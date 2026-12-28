@@ -337,3 +337,5 @@ func TestPromptNumbersEveryLine(t *testing.T) {
 		}
 	}
 }
+
+func (h *Handler) ScanTestWatch(ctx context.Context) error { return h.scanWatch(ctx) }

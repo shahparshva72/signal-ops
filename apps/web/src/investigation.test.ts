@@ -12,6 +12,7 @@ import { investigationsFor } from "./atoms.ts";
 
 const settings = {
   enabled: true,
+  watch: "critical",
   model: "haiku",
   daily: 5,
   timeout: 90,
@@ -34,7 +35,10 @@ test("investigation settings serialize numeric limits and explicit opt-in", () =
   const form = new FormData();
   for (const [k, v] of Object.entries(settings)) form.set(k, String(v));
   assert.deepEqual(settingsInput(form), settings);
+  form.set("watch", "error");
+  assert.equal(settingsInput(form).watch, "error");
   form.delete("enabled");
+  assert.equal(settingsInput(form).watch, "");
   assert.equal(settingsInput(form).enabled, false);
 });
 

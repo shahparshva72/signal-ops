@@ -428,7 +428,7 @@ back drops all analysis jobs and summaries.
 
 ## Signals and connectors
 
-Apply migrations through version 10 and restart the API. Connect a GitHub repository. In **Integrations → Add integration**, choose a provider, select the project and repository, and enter a
+Apply migrations through version 11 and restart the API. Connect a GitHub repository. In **Integrations → Add integration**, choose a provider, select the project and repository, and enter a
 unique secret. Owners and admins manage connections. All workspace members can read
 the latest 100 grouped signals across active repositories. Titles may contain private
 data. Redact upstream and send only what the whole workspace can see.
@@ -508,7 +508,7 @@ Test with `uv run --with mcp==1.30.0 tools/test_mcp_bridge.py`.
 
 ### Incident correlation
 
-Apply migrations through version 10 before starting this API. Each pre-existing signal group starts in
+Apply migrations through version 11 before starting this API. Each pre-existing signal group starts in
 its own open incident. Under **Incidents → Correlation settings**, owners and admins
 can tune grouping, reopen behavior and optional AI review. Members can read the
 board. Changes apply to future deliveries. The board lists the 100 most recently
@@ -581,7 +581,7 @@ deduplication and grouping for every provider.
 
 For trusted deployments only, use the same GitHub App, Sprites and Claude credentials
 as repository intelligence. Restrict logins to trusted users. The operator's subscription
-pays for all managers' calls. Apply migrations through version 10, restart the API, analyze the linked
+pays for all managers' calls. Apply migrations through version 11, restart the API, analyze the linked
 repository and ingest a signal. Open **Signals → AI investigation → Investigation settings**.
 Enable the linked repository, save, then choose **Run investigation**.
 
@@ -630,6 +630,23 @@ and run `SIGNALOPS_LIVE_INVESTIGATION=1 go test ./apps/api/internal/workspace -r
 Confirm the individual test passed rather than skipped. Rolling back migration 8
 deletes investigation settings, budgets and reports.
 
+### Always-on investigations
+
+Apply migration 11. Under **Investigation settings**, enable AI and set
+**Always-on investigations** to critical only or errors and critical. All
+connectors use normalized signal severity. The default is manual only.
+Saving starts a new monitoring window under the manager who saved the settings.
+Choose Off and save to stop scheduling. Existing runs still count against the budget.
+
+Every minute the API considers one qualifying open incident per repository,
+prioritizing critical signals. Incidents must have been created after saving
+and within the last 24 hours. The scheduler requires repository memory, current
+GitHub access and workspace permissions. It shares the manual daily limit.
+An incident with an existing incident investigation is skipped, including
+failed runs. Retry failures manually. Open the incident as the saving manager
+to review the report. The agent never publishes issues automatically.
+Rolling back migration 11 removes monitoring settings and keeps investigation history.
+
 ### Review and publish an issue
 
 Apply migration 10. From a completed signal or incident investigation, open
@@ -676,7 +693,7 @@ removes the local records but leaves external tickets intact.
 
 ### Managed MCP on Fly Sprites
 
-Rebuild the API and apply migrations through version 10. Set `SPRITES_TOKEN` and
+Rebuild the API and apply migrations through version 11. Set `SPRITES_TOKEN` and
 `MCP_OPERATOR_GITHUB_ID` (the deployment operator's numeric GitHub user ID)
 and restart. That user must also be a workspace owner or admin. Under
 **Integrations → Deployment-wide MCP policy**, approve exact trusted hostnames

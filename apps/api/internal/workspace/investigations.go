@@ -14,6 +14,7 @@ import (
 )
 
 type investigationSettings struct {
+	Watch        string `json:"watch"`
 	Enabled      bool   `json:"enabled"`
 	Model        string `json:"model"`
 	Timeout      int    `json:"timeout"`
@@ -24,7 +25,7 @@ type investigationSettings struct {
 }
 
 func (p investigationSettings) valid() bool {
-	return (p.Model == "haiku" || p.Model == "sonnet" || p.Model == "opus") && p.Timeout >= 30 && p.Timeout <= 600 && p.Context >= 16 && p.Context <= 128 && p.Daily >= 1 && p.Daily <= 100 && len(p.Instructions) <= 4000 && len(p.Product) <= 4000
+	return (p.Watch == "" || p.Enabled && (p.Watch == "critical" || p.Watch == "error")) && (p.Model == "haiku" || p.Model == "sonnet" || p.Model == "opus") && p.Timeout >= 30 && p.Timeout <= 600 && p.Context >= 16 && p.Context <= 128 && p.Daily >= 1 && p.Daily <= 100 && len(p.Instructions) <= 4000 && len(p.Product) <= 4000
 }
 
 func (j analysisJob) investigationKey() []byte {
@@ -113,14 +114,17 @@ func (h *Handler) investigations(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 			raw = cipher.Seal(nil, nil, body, j.investigationKey())
-			if _, err = tx.Exec(ctx, `UPDATE workspace_repositories SET investigation_settings=$3 WHERE workspace_id=$1 AND github_repository_id=$2`, j.workspace, j.repo, raw); err != nil {
+			if _, err = tx.Exec(ctx, `UPDATE workspace_repositories SET investigation_settings=$3,
+ watch_user=CASE WHEN $4::text<>'' THEN $5::uuid END, watch_level=nullif($4,''),
+ watch_since=CASE WHEN $4<>'' THEN clock_timestamp() END
+ WHERE workspace_id=$1 AND github_repository_id=$2`, j.workspace, j.repo, raw, input.Watch, j.user); err != nil {
 				return err
 			}
 			if _, err = tx.Exec(ctx, `UPDATE workspaces SET investigation_limit=$2 WHERE id=$1`, j.workspace, input.Daily); err != nil {
 				return err
 			}
 			result = map[string]string{"id": id}
-			return auditEvent(ctx, tx, j.workspace, j.user, "investigation_settings_updated", map[string]any{"repository_id": j.repo, "daily": input.Daily})
+			return auditEvent(ctx, tx, j.workspace, j.user, "investigation_settings_updated", map[string]any{"repository_id": j.repo, "daily": input.Daily, "watch": input.Watch})
 		}
 		p, err := h.settingsFor(j, raw)
 		if err != nil {
@@ -135,7 +139,7 @@ func (h *Handler) investigations(w http.ResponseWriter, r *http.Request) {
 				return &Error{409, "investigation_disabled"}
 			}
 			status = 202
-			job, err := queueInvestigation(ctx, tx, j, id, group, p, raw)
+			job, err := queueInvestigation(ctx, tx, j, id, group, p, raw, false)
 			result = map[string]string{"id": job}
 			return err
 		}
@@ -169,7 +173,7 @@ func (h *Handler) investigations(w http.ResponseWriter, r *http.Request) {
 }
 
 // Call with the workspace locked and the requester authorized. Duplicate clicks are free.
-func queueInvestigation(ctx context.Context, tx pgx.Tx, j analysisJob, id, group string, p investigationSettings, raw []byte) (string, error) {
+func queueInvestigation(ctx context.Context, tx pgx.Tx, j analysisJob, id, group string, p investigationSettings, raw []byte, automatic bool) (string, error) {
 	var active, actor, scope string
 	var activeRepo int64
 	err := tx.QueryRow(ctx, `SELECT i.id::text,i.requested_by::text,coalesce(i.incident_id::text,''),a.github_repository_id
@@ -206,5 +210,5 @@ func queueInvestigation(ctx context.Context, tx pgx.Tx, j analysisJob, id, group
 	if err != nil {
 		return "", err
 	}
-	return active, auditEvent(ctx, tx, j.workspace, j.user, "investigation_queued", map[string]any{"signal_id": id, "id": active, "incident_id": group})
+	return active, auditEvent(ctx, tx, j.workspace, j.user, "investigation_queued", map[string]any{"signal_id": id, "id": active, "incident_id": group, "automatic": automatic})
 }
