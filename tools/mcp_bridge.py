@@ -65,7 +65,13 @@ def normalize(data, config):
     for row in rows:
         event = {}
         for name, path in fields.items():
-            value = lookup(row, path)
+            try:
+                value = lookup(row, path)
+            except (KeyError, IndexError, TypeError, ValueError):
+                value = None
+            # Records often lack optional metadata. Only id and title are required.
+            if name not in ("id", "title") and (value is None or value == ""):
+                continue
             if name == "attributes":
                 if (
                     not isinstance(value, dict)

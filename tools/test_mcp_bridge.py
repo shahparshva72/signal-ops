@@ -56,6 +56,32 @@ class BridgeTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             normalize(dict(row, tags={"x": {"nested": 1}}), {"fields": fields})
 
+    def test_optional_fields_may_be_missing(self):
+        fields = {
+            "id": "key",
+            "title": "name",
+            "trace_id": "detail.trace",
+            "service": "resource.service",
+            "attributes": "tags",
+            "timestamp": "time",
+        }
+        rows = [
+            {"key": "a", "name": "full", "detail": {"trace": "abc"}},
+            {"key": "b", "name": "bare", "detail": None, "time": ""},
+        ]
+        self.assertEqual(
+            normalize(rows, {"fields": fields}),
+            [
+                {"id": "a", "title": "full", "trace_id": "abc"},
+                {"id": "b", "title": "bare"},
+            ],
+        )
+        # A present value of the wrong type is still an error, and so is a missing title.
+        with self.assertRaises(ValueError):
+            normalize(dict(rows[0], resource={"service": {"name": "x"}}), {"fields": fields})
+        with self.assertRaises(ValueError):
+            normalize({"key": "c"}, {"fields": fields})
+
     def test_stdio(self):
         with TemporaryDirectory() as directory:
             path = Path(directory) / "fixture.py"

@@ -245,9 +245,14 @@ func recordSignal(ctx context.Context, tx pgx.Tx, workspace, source string, even
 	at := time.Now().UTC()
 	if event.Timestamp != "" {
 		var err error
-		at, err = time.Parse(time.RFC3339Nano, event.Timestamp)
+		reported, err := time.Parse(time.RFC3339Nano, event.Timestamp)
 		if err != nil {
 			return err
+		}
+		// A provider clock that runs ahead would make every later delivery look
+		// stale, so the group could never reopen. Allow a little skew only.
+		if !reported.After(at.Add(5 * time.Minute)) {
+			at = reported
 		}
 	}
 	var id, previous string

@@ -22,6 +22,8 @@ func sentry(project string, body []byte) ([]Event, error) {
 		Data   struct {
 			Issue struct {
 				Metadata
+				// Sentry's own issue metadata: the exception class of the latest event.
+				Details struct{ Type string } `json:"metadata"`
 				ID      json.Number
 				Title   string
 				Level   string
@@ -38,6 +40,9 @@ func sentry(project string, body []byte) ([]Event, error) {
 	issue := payload.Data.Issue
 	if issue.ID == "" || payload.Action == "" || (project != issue.Project.ID.String() && project != issue.Project.Slug) {
 		return nil, invalid
+	}
+	if issue.Error == "" {
+		issue.Error = issue.Details.Type
 	}
 	return []Event{{ID: digest(body), Title: payload.Action + " · " + issue.Title, Severity: issue.Level, Fingerprint: issue.ID.String(), Metadata: issue.Metadata}}, nil
 }

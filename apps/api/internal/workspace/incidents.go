@@ -147,6 +147,11 @@ func (e *incidentEdit) apply(ctx context.Context, tx pgx.Tx, ws string) error {
 		if _, err = tx.Exec(ctx, `UPDATE signals SET incident_id=$3,match_reason='Manually merged' WHERE workspace_id=$1 AND incident_id=$2`, ws, e.ID, target); err != nil {
 			return err
 		}
+		// Finished reports follow their groups. A run still in flight keeps its old
+		// scope and is discarded by the worker when it tries to save.
+		if _, err = tx.Exec(ctx, `UPDATE investigations SET incident_id=$3 WHERE workspace_id=$1 AND incident_id=$2 AND status IN ('completed','failed')`, ws, e.ID, target); err != nil {
+			return err
+		}
 		if _, err = tx.Exec(ctx, `DELETE FROM incidents WHERE workspace_id=$1 AND id=$2`, ws, e.ID); err != nil {
 			return err
 		}
