@@ -625,3 +625,51 @@ func TestInvestigationSettingsValidationAndStorage(t *testing.T) {
 		t.Fatal("a refused request consumed budget")
 	}
 }
+
+type exaAgent struct {
+	t      *testing.T
+	failed bool
+	calls  int
+}
+
+func (a *exaAgent) Execute(ctx context.Context, program []byte, hosts ...string) ([]byte, error) {
+	a.calls++
+	if a.calls == 1 {
+		_, encoded, ok := strings.Cut(string(program), "\nsearch('")
+		encoded, _, _ = strings.Cut(encoded, "')")
+		data, err := base64.StdEncoding.DecodeString(encoded)
+		if !ok || err != nil || string(data) != `{"gateway":"http://sprite.internal/v1/gateway/exa/conn_test","query":"public docs"}` {
+			a.t.Fatal("unexpected search inputs")
+		}
+		if a.failed {
+			return nil, errors.New("gateway unavailable")
+		}
+		return []byte("EXA:" + base64.StdEncoding.EncodeToString([]byte(`[{"title":"Guide","url":"https://example.org/guide","text":"EXTERNAL_CANARY"}]`)) + ":END"), nil
+	}
+	return (&scriptedAgent{run: func(_ context.Context, prompt string) ([]byte, error) {
+		if strings.Contains(prompt, "EXTERNAL_CANARY") == a.failed || strings.Contains(prompt, "conn_test") {
+			a.t.Fatal("unexpected Claude context")
+		}
+		return framed(goodReport), nil
+	}}).Execute(ctx, program, hosts...)
+}
+
+func TestExaInvestigation(t *testing.T) {
+	_, worker, owner, _, url := enabledInvestigation(t, 2)
+	body := strings.Replace(settings, "{", `{"exa_gateway":"http://sprite.internal/v1/gateway/exa/conn_test","exa_query":"public docs",`, 1)
+	if r := owner.request("PUT", url, body); r.Code != 200 {
+		t.Fatal(r.Code)
+	}
+	for _, failed := range []bool{false, true} {
+		if r := owner.request("POST", url, ""); r.Code != 202 {
+			t.Fatal(r.Code)
+		}
+		a := &exaAgent{t: t, failed: failed}
+		process(t, worker, a)
+		v := viewOf(t, owner, url)
+		report := string(v.History[0].Report)
+		if a.calls != 2 || v.History[0].Status != "completed" || strings.Contains(report, "EXTERNAL_CANARY") || strings.Contains(report, "example.org/guide") == failed {
+			t.Fatal("external references or fallback failed")
+		}
+	}
+}

@@ -65,7 +65,7 @@ with sync_playwright() as p:
     investigation = dict(
         settings=dict(
             enabled=False,
-            watch="",
+            watch="", exa_gateway="", exa_query="",
             model="haiku",
             context_kib=64,
             daily=10,
@@ -74,7 +74,7 @@ with sync_playwright() as p:
             instructions="",
         ),
         available=True,
-        monitoring=None,
+        monitoring=None, exa_prefix="so-exa-example-",
         used=0,
         head="a" * 40,
         history=[],
@@ -152,7 +152,11 @@ with sync_playwright() as p:
                 "/investigations?incident=i"
             ):
                 if r.request.method == "PUT":
-                    investigation["settings"] = r.request.post_data_json
+                    sent = r.request.post_data_json
+                    if bool(sent["exa_gateway"]) != bool(sent["exa_query"]):
+                        r.fulfill(status=400, json={"error": "invalid_exa_settings"})
+                        return
+                    investigation["settings"] = sent
                     r.fulfill(json={"id": "e"})
                 elif r.request.method == "POST":
                     investigation.update(
@@ -285,14 +289,30 @@ with sync_playwright() as p:
         page.get_by_text("Save investigation settings").click()
         page.get_by_text("Always on · sonnet").wait_for()
         assert investigation["settings"]["watch"] == "error"
-        # The settings form fits a phone without scrolling sideways.
-        page.set_viewport_size({"width": 390, "height": 800})
+        # Exa is off until both fields are saved. A refused save says why and keeps the input.
         page.get_by_text("Investigation settings", exact=True).click()
+        gateway = page.locator("[name=exa_gateway]")
+        assert gateway.input_value() == "" and page.locator("[name=exa_query]").input_value() == ""
+        page.get_by_text("so-exa-example-", exact=True).wait_for()
+        gateway.fill(" http://sprite.internal/v1/gateway/exa/" + "c" * 120 + "/search ")
+        page.get_by_text("Save investigation settings").click()
+        page.get_by_text("Exa search needs both the gateway URL").wait_for()
+        assert gateway.input_value().strip().endswith("/search")
+        assert investigation["settings"]["exa_gateway"] == ""
+        page.fill("[name=exa_query]", "  public pool docs ")
+        page.get_by_text("Save investigation settings").click()
+        page.get_by_text("Always on · sonnet").wait_for()
+        assert investigation["settings"]["exa_gateway"] == "http://sprite.internal/v1/gateway/exa/" + "c" * 120
+        assert investigation["settings"]["exa_query"] == "public pool docs"
+        # The settings form, with a long gateway URL, fits a phone without scrolling sideways.
+        page.set_viewport_size({"width": 390, "height": 800})
+        page.evaluate("[...document.querySelectorAll('details')].find(d => d.textContent.startsWith('Investigation settings')).open = true")
         page.locator("[name=watch]").wait_for()
+        assert "c" * 120 in page.locator("[name=exa_gateway]").input_value()
         assert page.evaluate(
             "document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('main form *')].every(e => e.getBoundingClientRect().right <= innerWidth + 1)"
         )
-        page.get_by_text("Investigation settings", exact=True).click()
+        page.evaluate("[...document.querySelectorAll('details')].find(d => d.textContent.startsWith('Investigation settings')).open = false")
         page.set_viewport_size({"width": 1280, "height": 720})
         run.click()
         page.get_by_text("Investigation queued…").wait_for()
@@ -310,6 +330,29 @@ with sync_playwright() as p:
         )
         page.get_by_text("Refresh history").click()
         page.get_by_text("Database timeout",exact=True).wait_for()
+        # A report shows its search outcome: links, none found, or a failed search.
+        assert not page.get_by_text("Exa · external background").count()
+        long_url = "https://docs.example.org/" + "a" * 200
+        for exa, expected in (
+            (None, "Search unavailable. Check Fly connector access."),
+            ([], "No usable search results."),
+            ([dict(title="Pooling guide", url=long_url)], "Pooling guide · " + long_url),
+        ):
+            investigation["history"][0]["report"]["exa"] = exa
+            page.get_by_text("Refresh history").click()
+            page.get_by_text(expected, exact=True).wait_for()
+        omitted = page.get_by_text("These results exceeded the context limit. Claude did not receive them.", exact=True)
+        assert not omitted.count()
+        investigation["history"][0]["report"]["exa_omitted"] = True
+        page.get_by_text("Refresh history").click()
+        omitted.wait_for()
+        link = page.get_by_text("Pooling guide · " + long_url, exact=True)
+        assert link.get_attribute("href") == long_url and link.get_attribute("rel") == "noreferrer"
+        page.set_viewport_size({"width": 390, "height": 800})
+        assert page.evaluate(
+            "document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('main a[target=_blank]')].every(e => e.getBoundingClientRect().right <= innerWidth + 1)"
+        )
+        page.set_viewport_size({"width": 1280, "height": 720})
         page.get_by_text("Memory is from a different revision.").wait_for()
         assert (
             page.get_by_text("main.go:2").get_attribute("href")

@@ -84,6 +84,11 @@ const problems: Record<string, Problem> = {
       "Could not list projects. Check the organization and Sentry read token, or enter a project ID manually.",
     reauthorize: false,
   },
+  invalid_exa_settings: {
+    message:
+      "Exa search needs both the gateway URL from Fly's connector page and a search query of up to 240 characters, or neither. The URL looks like http://sprite.internal/v1/gateway/exa/<connection id>.",
+    reauthorize: false,
+  },
   invalid_investigation_settings: {
     message: "Check limits and keep each text field within 4,000 UTF-8 bytes.",
     reauthorize: false,

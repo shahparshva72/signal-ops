@@ -630,6 +630,38 @@ and run `SIGNALOPS_LIVE_INVESTIGATION=1 go test ./apps/api/internal/workspace -r
 Confirm the individual test passed rather than skipped. Rolling back migration 8
 deletes investigation settings, budgets and reports.
 
+### Optional Exa search through the Fly Sprites connector
+
+1. In **AI investigation → Investigation settings**, copy the repository's
+   generated `so-exa-…-` prefix. In Fly's organization dashboard, add an
+   **Exa** connector under **Sprites → Connectors**. Enter the Exa API key
+   only in Fly. Turn off **Allow all sprites** and grant only that exact
+   prefix. Never grant general MCP or investigation Sprites access.
+2. Paste the gateway URL from Fly's API Usage example into SignalOps.
+   Sprites 2 uses `http://sprite.internal/v1/gateway/exa/<connection_id>`
+   and Sprites 1 uses `https://api.sprites.dev/v1/gateway/exa/<connection_id>`.
+   Select the URL matching your organization. See [Fly connectors](https://fly.io/sprites/ecosystem/#connectors).
+3. Save a public query such as `PostgreSQL connection pool timeout troubleshooting`.
+   Each manual or automatic investigation attempts one paid search for this
+   fixed query in an additional disposable Sprite. Anyone who can manage
+   the repository's settings can change the query. Clear both fields to disable.
+4. Run an investigation. Check **Exa · external background** for HTTPS links.
+   Up to three results supply untrusted background for Claude. SignalOps
+   sends no incident, code or Claude token to the search Sprite. Search
+   failure is shown separately and local diagnosis continues within the
+   remaining timeout. The search may use up to a third of the investigation
+   timeout, and never more than 20 seconds. Slow Sprite deletion can finish in
+   the background. Local evidence takes priority over external context. If
+   results do not fit, the report keeps the links and marks them as withheld
+   from Claude. A search result is not evidence
+   of the root cause.
+
+For an optional live smoke test, grant a dedicated test connector the prefix
+`so-exa-7fb876c7689ccf5bd3dbfb49-`, set `SPRITES_TOKEN` and `TEST_EXA_GATEWAY`
+(base URL without `/search`), then run
+`go test -count=1 -v ./apps/api/internal/workspace -run '^TestLiveExa$'`.
+This creates a temporary Sprite and spends Exa credits. Remove the test grant afterwards.
+
 ### Always-on investigations
 
 Apply migration 11. Under **Investigation settings**, enable AI and set

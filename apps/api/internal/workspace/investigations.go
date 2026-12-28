@@ -14,6 +14,8 @@ import (
 )
 
 type investigationSettings struct {
+	ExaGateway   string `json:"exa_gateway"`
+	ExaQuery     string `json:"exa_query"`
 	Watch        string `json:"watch"`
 	Enabled      bool   `json:"enabled"`
 	Model        string `json:"model"`
@@ -25,7 +27,7 @@ type investigationSettings struct {
 }
 
 func (p investigationSettings) valid() bool {
-	return (p.Watch == "" || p.Enabled && (p.Watch == "critical" || p.Watch == "error")) && (p.Model == "haiku" || p.Model == "sonnet" || p.Model == "opus") && p.Timeout >= 30 && p.Timeout <= 600 && p.Context >= 16 && p.Context <= 128 && p.Daily >= 1 && p.Daily <= 100 && len(p.Instructions) <= 4000 && len(p.Product) <= 4000
+	return p.validExa() && (p.Watch == "" || p.Enabled && (p.Watch == "critical" || p.Watch == "error")) && (p.Model == "haiku" || p.Model == "sonnet" || p.Model == "opus") && p.Timeout >= 30 && p.Timeout <= 600 && p.Context >= 16 && p.Context <= 128 && p.Daily >= 1 && p.Daily <= 100 && len(p.Instructions) <= 4000 && len(p.Product) <= 4000
 }
 
 func (j analysisJob) investigationKey() []byte {
@@ -71,6 +73,10 @@ func (h *Handler) investigations(w http.ResponseWriter, r *http.Request) {
 	var input investigationSettings
 	if r.Method == http.MethodPut {
 		if !decodeBody(w, r, &input) {
+			return
+		}
+		if !input.validExa() {
+			respond.Error(w, 400, "invalid_exa_settings")
 			return
 		}
 		if !input.valid() {
@@ -177,7 +183,7 @@ func (h *Handler) investigations(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 		}
-		result = map[string]any{"monitoring": monitoring, "settings": p, "used": used, "available": investigationEnabled(), "history": history, "head": j.sha, "issues": issues}
+		result = map[string]any{"exa_prefix": j.exaPrefix(), "monitoring": monitoring, "settings": p, "used": used, "available": investigationEnabled(), "history": history, "head": j.sha, "issues": issues}
 		return nil
 	})
 	if err != nil {
