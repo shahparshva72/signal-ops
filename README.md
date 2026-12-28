@@ -428,7 +428,7 @@ back drops all analysis jobs and summaries.
 
 ## Signals and connectors
 
-Apply migrations through version 12 and restart the API. Connect a GitHub repository. In **Integrations → Add integration**, choose a provider, select the project and repository, and enter a
+Apply migrations through version 14 and restart the API. Connect a GitHub repository. In **Integrations → Add integration**, choose a provider, select the project and repository, and enter a
 unique secret. Owners and admins manage connections. All workspace members can read
 the latest 100 grouped signals across active repositories. Titles may contain private
 data. Redact upstream and send only what the whole workspace can see.
@@ -508,7 +508,7 @@ Test with `uv run --with mcp==1.30.0 tools/test_mcp_bridge.py`.
 
 ### Incident correlation
 
-Apply migrations through version 12 before starting this API. Each pre-existing signal group starts in
+Apply migrations through version 14 before starting this API. Each pre-existing signal group starts in
 its own open incident. Under **Incidents → Correlation settings**, owners and admins
 can tune grouping, reopen behavior and optional AI review. Members can read the
 board. Changes apply to future deliveries. The board lists the 100 most recently
@@ -581,7 +581,7 @@ deduplication and grouping for every provider.
 
 For trusted deployments only, use the same GitHub App, Sprites and Claude credentials
 as repository intelligence. Restrict logins to trusted users. The operator's subscription
-pays for all managers' calls. Apply migrations through version 12, restart the API, analyze the linked
+pays for all managers' calls. Apply migrations through version 14, restart the API, analyze the linked
 repository and ingest a signal. Open **Signals → AI investigation → Investigation settings**.
 Enable the linked repository, save, then choose **Run investigation**.
 
@@ -629,6 +629,50 @@ Haiku run against synthetic data, also export `SPRITES_TOKEN` and `CLAUDE_CODE_O
 and run `SIGNALOPS_LIVE_INVESTIGATION=1 go test ./apps/api/internal/workspace -run '^TestLiveSignalInvestigation$' -count=1 -timeout=5m -v`.
 Confirm the individual test passed rather than skipped. Rolling back migration 8
 deletes investigation settings, budgets and reports.
+
+### Persistent incident memory
+
+Apply migrations through 14 and open **AI investigation → My incident memory**.
+This personal preference starts off. It affects your manual runs and automatic
+runs under your account. Saving it leaves shared monitoring ownership and
+the daily budget unchanged.
+
+- **Local** compares distinct title words longer than two bytes, with recent
+  reports first for ties. No additional service is required.
+- **Pinecone via Fly Sprites** (experimental) runs the same title reranking
+  request inside a dedicated disposable Sprite. In Fly, add Pinecone under
+  Sprites → Connectors, supply the key there and disable Allow all sprites.
+  Restrict the connector to the personal `so-pc-…-` prefix shown in the UI.
+  Use the gateway base from Fly's API Usage example, for example
+  `http://sprite.internal/v1/gateway/pinecone/<id>` on Sprites 2 or
+  `https://api.sprites.dev/v1/gateway/pinecone/<id>` on Sprites 1.
+  The gateway must forward POST `/rerank`. Verify this on your organization
+  before relying on it. Only titles and ranking options go to this Sprite.
+  An unavailable route uses local matching, never the direct key. The search
+  takes at most 15 seconds or a quarter of the remaining budget. Fly and
+  Pinecone charges may apply. Changing providers removes the old credential.
+  Rolling back migration 14 switches gateway users to Local.
+- **Pinecone direct** uses the hosted [rerank API](https://docs.pinecone.io/reference/api/2026-04/inference/rerank)
+  with `bge-reranker-v2-m3`. Enter a Pinecone key in the password field.
+  No vector index is required. Each run with candidates sends the current and
+  candidate titles (up to 240 bytes each) to Pinecone. Titles may contain
+  sensitive information and usage can incur charges. Provider errors or a
+  three-second timeout fall back to local matching. A blank field preserves
+  an existing encrypted key. Local and Off delete it.
+- The durable source is PostgreSQL investigation history. Both modes select
+  from the latest completed reports for up to 20 distinct other incidents
+  in your workspace, repository and GitHub installation. Up to three
+  hypotheses and proposed fixes enter Claude's prompt as unverified context
+  after current evidence fits. Reports show which titles and revisions were
+  supplied. Deleting a source report excludes it from future recall. Existing
+  reports retain their historical attribution.
+- Rollback removes personal preferences and encrypted keys, preserving reports.
+
+For a paid gateway smoke test, grant a separate test connector only
+`so-pc-bd9275f16fdd6fa74ff9f5f5-`. Export `SPRITES_TOKEN` and
+`TEST_PINECONE_GATEWAY` (base URL without `/rerank`). Run
+`go test -count=1 -v ./apps/api/internal/workspace -run '^TestLivePineconeSprite$'`.
+Remove the temporary grant afterwards. No direct Pinecone key is needed.
 
 ### Optional Exa search through the Fly Sprites connector
 
@@ -741,7 +785,7 @@ removes the local records but leaves external tickets intact.
 
 ### Managed MCP on Fly Sprites
 
-Rebuild the API and apply migrations through version 12. Set `SPRITES_TOKEN` and
+Rebuild the API and apply migrations through version 14. Set `SPRITES_TOKEN` and
 `MCP_OPERATOR_GITHUB_ID` (the deployment operator's numeric GitHub user ID)
 and restart. That user must also be a workspace owner or admin. Under
 **Integrations → Deployment-wide MCP policy**, approve exact trusted hostnames

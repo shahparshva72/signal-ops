@@ -74,7 +74,7 @@ with sync_playwright() as p:
             instructions="",
         ),
         available=True,
-        monitoring=None, exa_prefix="so-exa-example-",
+        monitoring=None, exa_prefix="so-exa-example-", pinecone_prefix="so-pc-example-",
         used=0,
         head="a" * 40,
         history=[],
@@ -153,6 +153,10 @@ with sync_playwright() as p:
             ):
                 if r.request.method == "PUT":
                     sent = r.request.post_data_json
+                    if "recall" in sent:
+                        investigation["recall"] = sent["recall"]["mode"]
+                        r.fulfill(json={"id": "e"})
+                        return
                     if bool(sent["exa_gateway"]) != bool(sent["exa_query"]):
                         r.fulfill(status=400, json={"error": "invalid_exa_settings"})
                         return
@@ -269,6 +273,19 @@ with sync_playwright() as p:
         run = page.get_by_text("Run investigation", exact=True)
         run.wait_for()
         assert run.is_disabled()
+        page.get_by_text("My incident memory · Off", exact=True).click()
+        page.locator("select[name=mode]").select_option("pinecone")
+        page.locator("input[name=key][type=password]").fill("test-canary")
+        page.get_by_text("Save my memory preferences", exact=True).click()
+        page.get_by_text("My incident memory · Pinecone", exact=True).wait_for()
+        assert not page.locator("input[name=key][type=password]").input_value()
+        assert run.is_disabled()
+        page.get_by_text("My incident memory · Pinecone", exact=True).click()
+        page.locator("select[name=mode]").select_option("sprites")
+        assert not page.locator("input[name=key][type=password]").count()
+        page.locator("input[name=gateway]").fill("http://sprite.internal/v1/gateway/pinecone/conn_test")
+        page.get_by_text("Save my memory preferences", exact=True).click()
+        page.get_by_text("My incident memory · Pinecone via Sprites", exact=True).wait_for()
         watch = page.locator("[name=watch]")
         assert watch.input_value() == ""
         assert watch.locator("option").all_inner_texts() == [

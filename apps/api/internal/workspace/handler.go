@@ -19,9 +19,10 @@ import (
 )
 
 type Handler struct {
-	execution ExecutionProvider
-	service   service
-	auth      *auth.Handler
+	pineconeTransport http.RoundTripper
+	execution         ExecutionProvider
+	service           service
+	auth              *auth.Handler
 }
 
 func New(db auth.Database, authentication *auth.Handler) *Handler {

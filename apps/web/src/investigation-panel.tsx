@@ -1,8 +1,15 @@
 import { IssueEditor } from "./issue-editor.tsx";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { investigationsFor, investigateFor } from "./atoms.ts";
-import { failures, monitoringStatus, runState, settingsInput, type View } from "./investigation.ts";
+import {
+  failures,
+  memoryInput,
+  monitoringStatus,
+  runState,
+  settingsInput,
+  type View,
+} from "./investigation.ts";
 import { resultProblem } from "./auth-messages.ts";
 import { field, formatTime, muted, ProblemNote } from "./ui.tsx";
 
@@ -18,6 +25,34 @@ function Report({ run, repo, head }: { run: View["history"][number]; repo: strin
       {run.failure ? <p role="alert">{failures[run.failure] ?? "Investigation failed."}</p> : null}
       {report ? (
         <>
+          {report.recall ? (
+            <section>
+              <h5 className="font-semibold">
+                Incident memory ·{" "}
+                {report.recall.mode === "fallback"
+                  ? "Local (Pinecone unavailable)"
+                  : report.recall.mode === "local"
+                    ? "Local"
+                    : report.recall.mode === "sprites"
+                      ? "Pinecone via Sprites"
+                      : "Pinecone direct"}
+              </h5>
+              {report.recall.sources.length ? (
+                <>
+                  <p className={muted}>Earlier reports supplied as unverified context</p>
+                  <ul>
+                    {report.recall.sources.map((item) => (
+                      <li key={item.id}>
+                        {item.title} · {item.commit.slice(0, 8)}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : (
+                <p>No earlier reports supplied.</p>
+              )}
+            </section>
+          ) : null}
           {report.exa !== undefined ? (
             <section>
               <h5 className="font-semibold">Exa · external background</h5>
@@ -96,6 +131,110 @@ function Report({ run, repo, head }: { run: View["history"][number]; repo: strin
   );
 }
 
+function MemoryForm({
+  prefix,
+  saved,
+  busy,
+  save,
+}: {
+  prefix: string;
+  saved: string;
+  busy: boolean;
+  save: (body: ReturnType<typeof memoryInput>) => void;
+}) {
+  const [mode, setMode] = useState(saved);
+  return (
+    <details className="rounded border border-emerald-950/20 p-3">
+      <summary className="cursor-pointer font-medium">
+        My incident memory ·{" "}
+        {saved === "sprites"
+          ? "Pinecone via Sprites"
+          : saved === "pinecone"
+            ? "Pinecone"
+            : saved === "local"
+              ? "Local"
+              : "Off"}
+      </summary>
+      <form
+        className="grid gap-3 pt-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save(memoryInput(new FormData(e.currentTarget)));
+          e.currentTarget.reset();
+        }}
+      >
+        <p className={muted}>
+          Use up to three of your previous investigations for this repository in manual and
+          automatic reports. Local matching runs on the server. Changing providers removes your
+          saved Pinecone key.
+        </p>
+        <label className="grid gap-1">
+          Previous reports
+          <select
+            className={field}
+            name="mode"
+            value={mode}
+            onChange={(e) => setMode(e.target.value)}
+          >
+            <option value="off">Off</option>
+            <option value="local">Local · shared title words</option>
+            <option value="sprites">Pinecone via Fly Sprites</option>
+            <option value="pinecone">Pinecone direct</option>
+          </select>
+        </label>
+        {mode === "sprites" ? (
+          <>
+            <p className={muted}>
+              In Fly → Sprites → Connectors, add Pinecone and grant only this personal Sprite name
+              prefix. Keep the API key in Fly.
+            </p>
+            <code className="break-all">{prefix}</code>
+            <label className="grid gap-1">
+              Pinecone gateway URL
+              <input
+                type="url"
+                name="gateway"
+                required
+                className={field}
+                placeholder="http://sprite.internal/v1/gateway/pinecone/…"
+              />
+            </label>
+            <p className={muted}>
+              The current and up to 20 previous titles go to a dedicated Sprite and Pinecone. Titles
+              may be sensitive. Charges may apply. If reranking is unavailable, matching runs
+              locally.
+            </p>
+          </>
+        ) : null}
+        {mode === "pinecone" ? (
+          <>
+            <p className={muted}>
+              Each eligible run sends the current title and up to 20 prior titles to Pinecone.
+              Titles may contain sensitive data. Charges may apply. Local matching takes over if the
+              request fails.
+            </p>
+            <label className="grid gap-1">
+              Pinecone API key
+              <input
+                className={field}
+                name="key"
+                type="password"
+                autoComplete="new-password"
+                maxLength={512}
+                required={saved !== "pinecone"}
+                placeholder={saved === "pinecone" ? "Leave blank to keep your key" : ""}
+              />
+            </label>
+          </>
+        ) : null}
+        <button disabled={busy} className="button justify-self-start">
+          Save my memory preferences
+        </button>
+      </form>
+    </details>
+  );
+}
+
 export function InvestigationPanel({ scope, repo }: { scope: string; repo: string }) {
   const view = useAtomValue(investigationsFor(scope));
   const refresh = useAtomRefresh(investigationsFor(scope));
@@ -155,6 +294,13 @@ export function InvestigationPanel({ scope, repo }: { scope: string; repo: strin
               </p>
             </section>
           ) : null}
+          <MemoryForm
+            prefix={data.pinecone_prefix ?? ""}
+            key={scope + data.recall}
+            saved={data.recall ?? "off"}
+            busy={busy}
+            save={(body) => action({ method: "PUT", body })}
+          />
           <details open={!p.enabled} className="rounded border border-emerald-950/20 p-3">
             <summary className="cursor-pointer font-medium">Investigation settings</summary>
             <form
