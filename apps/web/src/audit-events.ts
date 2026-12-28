@@ -46,6 +46,8 @@ export const describeAuditEvent = (event: AuditEvent) => {
       return actor + " requested issue publication";
     case "issue_published":
       return actor + " published an issue";
+    case "issue_released":
+      return actor + " cleared an unconfirmed issue request";
     case "issue_rejected":
       return actor + " received a rejection from the tracker";
     case "incident_defaults":

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
-import { publishIssueFor } from "./atoms.ts";
+import { publishIssueFor, releaseIssueFor } from "./atoms.ts";
 import { issueDraft } from "./issue-draft.ts";
 import type { View } from "./investigation.ts";
 import { resultProblem } from "./auth-messages.ts";
@@ -10,21 +10,66 @@ export function IssueEditor({
   scope,
   repo,
   run,
+  issues,
 }: {
   scope: string;
   repo: string;
   run: View["history"][number];
+  issues: View["issues"];
 }) {
   const draft = issueDraft(run, repo);
   const [provider, setProvider] = useState("github");
   const atom = publishIssueFor(scope + "#" + run.id + "#" + provider);
   const send = useAtomSet(atom);
   const result = useAtomValue(atom);
+  const release = useAtomSet(releaseIssueFor(scope + "#" + run.id));
+  const released = useAtomValue(releaseIssueFor(scope + "#" + run.id));
   const problem = resultProblem(result);
+  const releaseProblem = resultProblem(released);
   if (!draft) return null;
   return (
     <details className="rounded border border-emerald-950/20 p-3">
       <summary className="cursor-pointer font-medium">Review issue draft</summary>
+      {issues.length ? (
+        <ul className="grid gap-1 pt-3" aria-label="Existing publications">
+          {issues.map((issue) => (
+            <li key={issue.provider + issue.destination} className="break-all">
+              {issue.provider === "github" ? "GitHub" : "Linear"} · {issue.destination} ·{" "}
+              {issue.url ? (
+                <a className="underline" href={issue.url} target="_blank" rel="noreferrer">
+                  {issue.url}
+                </a>
+              ) : issue.pending ? (
+                <>
+                  unconfirmed request.{" "}
+                  <button
+                    type="button"
+                    className="underline"
+                    disabled={released.waiting}
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          "Clear this request only after checking the tracker. If the issue was created there, another attempt makes a duplicate.",
+                        )
+                      )
+                        release({
+                          provider: issue.provider,
+                          destination: issue.destination,
+                          confirmed: true,
+                        });
+                    }}
+                  >
+                    I checked the tracker: no issue exists. Clear it
+                  </button>
+                </>
+              ) : (
+                "published by another manager"
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {releaseProblem ? <ProblemNote problem={releaseProblem} /> : null}
       <form
         className="grid gap-3 pt-3"
         onInput={(e) => {
@@ -66,7 +111,13 @@ export function IssueEditor({
               </label>
               <label className="grid gap-1">
                 Linear API key (used once)
-                <input name="key" type="password" autoComplete="off" required className={field} />
+                <input
+                  name="key"
+                  type="password"
+                  autoComplete="one-time-code"
+                  required
+                  className={field}
+                />
               </label>
             </>
           ) : null}
@@ -86,8 +137,9 @@ export function IssueEditor({
           </label>
           <p className={muted}>
             This sends the edited text to the selected destination, which may be public. Check
-            source links, mentions and sensitive data. Existing SignalOps publications for this
-            destination are reused.
+            source links, mentions and sensitive data. Mentions, images and HTML from the report are
+            made inert in the draft. Unsaved edits are lost on reload. Existing SignalOps
+            publications for this destination are reused.
           </p>
           <label key={provider}>
             <input type="checkbox" required name="approved" /> I reviewed the text and approve

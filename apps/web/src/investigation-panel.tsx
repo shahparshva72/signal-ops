@@ -220,7 +220,9 @@ export function InvestigationPanel({ scope, repo }: { scope: string; repo: strin
                 {run.status} · {run.model} · {formatTime(run.created_at)}
               </summary>
               <Report run={run} repo={repo} head={data.head} />
-              {run.report ? <IssueEditor scope={scope} repo={repo} run={run} /> : null}
+              {run.report ? (
+                <IssueEditor scope={scope} repo={repo} run={run} issues={data.issues} />
+              ) : null}
             </details>
           ))}
         </>

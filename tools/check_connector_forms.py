@@ -76,6 +76,7 @@ with sync_playwright() as p:
         used=0,
         head="a" * 40,
         history=[],
+        issues=[],
     )
     posts = []
     reject = True
@@ -124,6 +125,14 @@ with sync_playwright() as p:
                 assert body["approved"] and body["destination"] == "team/api"
                 assert body["title"] == "Reviewed checkout failure"
                 assert "Database timeout" in body["body"]
+                investigation["issues"] = [
+                    dict(
+                        provider="github",
+                        destination="team/api",
+                        url="https://github.com/team/api/issues/1",
+                        pending=False,
+                    )
+                ]
                 r.fulfill(status=201, json={"url": "https://github.com/team/api/issues/1"})
                 return
             if path.endswith("/incidents"):
@@ -284,6 +293,8 @@ with sync_playwright() as p:
         page.check("[name=approved]")
         page.get_by_text("Publish issue", exact=True).click()
         page.get_by_text("View published issue", exact=False).wait_for()
+        page.get_by_label("Existing publications").get_by_role("link").wait_for()
+        assert page.input_value("[name=title]") == "Reviewed checkout failure"
         print("Investigation, draft edits, approval and mocked publication passed.")
         page.goto("http://test.local/#incidents")
         page.get_by_text("Correlation settings", exact=True).click()

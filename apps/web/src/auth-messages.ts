@@ -24,6 +24,11 @@ const problems: Record<string, Problem> = {
       "Publication could not be confirmed. Check the tracker. Repeat submissions are blocked to avoid duplicates.",
     reauthorize: false,
   },
+  issue_not_pending: {
+    message:
+      "Nothing to clear. A request from the last two minutes may still be in progress, and published issues stay.",
+    reauthorize: false,
+  },
   issue_rejected: {
     message: "The tracker rejected the request. Verify permissions, credentials and destination.",
     reauthorize: false,
