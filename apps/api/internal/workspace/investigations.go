@@ -75,6 +75,10 @@ func (h *Handler) investigations(w http.ResponseWriter, r *http.Request) {
 		if !decodeBody(w, r, &input) {
 			return
 		}
+		if !input.validExa() {
+			respond.Error(w, 400, "invalid_exa_settings")
+			return
+		}
 		if !input.valid() {
 			respond.Error(w, 400, "invalid_investigation_settings")
 			return

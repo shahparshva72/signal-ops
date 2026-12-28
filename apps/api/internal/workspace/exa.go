@@ -69,7 +69,8 @@ func (h *Handler) searchExa(ctx context.Context, j analysisJob, p investigationS
 		sp.namePrefix = j.exaPrefix()
 		runner = sp
 	}
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	// Leave most of a short investigation timeout for the diagnosis.
+	ctx, cancel := context.WithTimeout(ctx, min(20, time.Duration(p.Timeout)/3)*time.Second)
 	defer cancel()
 	out, err := runner.Execute(ctx, []byte(program))
 	if err != nil {

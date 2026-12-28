@@ -649,7 +649,9 @@ deletes investigation settings, budgets and reports.
    Up to three results supply untrusted background for Claude. SignalOps
    sends no incident, code or Claude token to the search Sprite. Search
    failure is shown separately and local diagnosis continues within the
-   remaining timeout. A search result is not evidence of the root cause.
+   remaining timeout. The search may use up to a third of the investigation
+   timeout, and never more than 20 seconds. A search result is not evidence
+   of the root cause.
 
 For an optional live smoke test, grant a dedicated test connector the prefix
 `so-exa-7fb876c7689ccf5bd3dbfb49-`, set `SPRITES_TOKEN` and `TEST_EXA_GATEWAY`
