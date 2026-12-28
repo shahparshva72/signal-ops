@@ -59,7 +59,7 @@ func TestLiveExa(t *testing.T) {
 	j := analysisJob{workspace: "live-test", repo: 1}
 	t.Log("Fly access prefix", j.exaPrefix())
 	h := Handler{execution: spriteProvider{}}
-	if len(h.searchExa(context.Background(), j, investigationSettings{ExaGateway: gateway, ExaQuery: "PostgreSQL connection pool documentation"})) == 0 {
+	if len(h.searchExa(context.Background(), j, investigationSettings{Timeout: 60, ExaGateway: gateway, ExaQuery: "PostgreSQL connection pool documentation"})) == 0 {
 		t.Fatal("no usable search results")
 	}
 }
