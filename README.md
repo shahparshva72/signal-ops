@@ -652,11 +652,26 @@ signal or incident, provider and destination. Repeating the same request as
 the requester returns the saved link. Changing the text does not update an
 existing ticket. This is local duplicate protection, not a search of the tracker.
 An incident and its individual signals have separate publication scopes.
+Merging incidents moves their publications to the destination incident. The
+draft makes mentions, images and HTML from the report inert; anything typed
+during review is sent as written. The editor lists what was already published
+for the signal or incident. Only the publisher sees the link.
 
-A definitive provider rejection releases the reservation. A crash, ambiguous
-response or timeout leaves a reservation with no URL to prevent accidental
-duplicates. Check the tracker before reconciling such rows in
-`issue_publications`. There is no automated retry. Rolling back migration 10
+A definitive provider rejection (any 4xx except 408) releases the reservation.
+A crash, ambiguous response or timeout leaves a reservation with no URL to
+prevent accidental duplicates. Check the tracker first. If no issue exists, a
+manager with a completed report for the same signal or incident can clear the
+request from the editor after two minutes and publish again. If the issue does
+exist, leave the reservation in place; record its link in `issue_publications`
+by hand if needed. There is no automated retry.
+
+To check Linear publication against a dedicated test team, export
+`LINEAR_API_KEY` and `LINEAR_TEAM_ID` (for example from a git-ignored
+`.env.e2e`) and run
+`SIGNALOPS_LIVE_LINEAR=1 go test ./apps/api/internal/workspace -run '^TestLiveLinearIssue$' -count=1 -v`
+with `AUTH_TEST_DATABASE_URL` set. It creates one real issue through the
+publish handler, confirms a repeat returns the same link and that an unknown
+team is refused. Cancel the issue afterwards. Normal test runs skip it. Rolling back migration 10
 removes the local records but leaves external tickets intact.
 
 ### Managed MCP on Fly Sprites
