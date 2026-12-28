@@ -301,11 +301,13 @@ with sync_playwright() as p:
         assert not investigation["settings"]["enabled"]
         assert not page.get_by_text("Always on").count()
         page.check("[name=enabled]")
+        page.check("[name=gather]")
         page.select_option("[name=watch]", "error")
         page.select_option("[name=model]", "sonnet")
         page.get_by_text("Save investigation settings").click()
         page.get_by_text("Always on · sonnet").wait_for()
         assert investigation["settings"]["watch"] == "error"
+        assert investigation["settings"]["gather"]
         # Exa is off until both fields are saved. A refused save says why and keeps the input.
         page.get_by_text("Investigation settings", exact=True).click()
         gateway = page.locator("[name=exa_gateway]")
@@ -337,6 +339,7 @@ with sync_playwright() as p:
         investigation["history"][0].update(
             status="completed",
             report=dict(
+                gather=dict(found=1,supplied=[dict(id="s",provider="grafana",observed_at="2026-12-28T12:00:00Z",title="Pool capacity exhausted",reason="Same trace")]),
                 hypothesis="Database timeout",
                 confidence="low",
                 steps=["Start checkout"],
@@ -347,6 +350,7 @@ with sync_playwright() as p:
         )
         page.get_by_text("Refresh history").click()
         page.get_by_text("Database timeout",exact=True).wait_for()
+        page.get_by_text("Pool capacity exhausted",exact=True).wait_for()
         # A report shows its search outcome: links, none found, or a failed search.
         assert not page.get_by_text("Exa · external background").count()
         long_url = "https://docs.example.org/" + "a" * 200

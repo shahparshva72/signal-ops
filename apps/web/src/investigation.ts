@@ -1,6 +1,20 @@
 import { Schema } from "effect";
 
 const Report = Schema.Struct({
+  gather: Schema.optional(
+    Schema.Struct({
+      found: Schema.Number,
+      supplied: Schema.Array(
+        Schema.Struct({
+          id: Schema.String,
+          provider: Schema.String,
+          title: Schema.String,
+          observed_at: Schema.String,
+          reason: Schema.String,
+        }),
+      ),
+    }),
+  ),
   recall: Schema.optional(
     Schema.Struct({
       mode: Schema.Literals(["local", "sprites", "pinecone", "fallback"]),
@@ -37,6 +51,7 @@ export const InvestigationView = Schema.Struct({
   head: Schema.String,
   settings: Schema.Struct({
     enabled: Schema.Boolean,
+    gather: Schema.optional(Schema.Boolean),
     exa_gateway: Schema.String,
     exa_query: Schema.String,
     watch: Schema.Literals(["", "critical", "error"]),
@@ -115,6 +130,7 @@ export function runState(view: View) {
 }
 export function settingsInput(form: FormData) {
   return {
+    gather: form.has("gather"),
     enabled: form.has("enabled"),
     exa_gateway: String(form.get("exa_gateway") ?? "")
       .trim()

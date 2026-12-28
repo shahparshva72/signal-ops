@@ -48,7 +48,9 @@ const run = {
 test("investigation settings serialize numeric limits and explicit opt-in", () => {
   const form = new FormData();
   for (const [k, v] of Object.entries(settings)) form.set(k, String(v));
-  assert.deepEqual(settingsInput(form), settings);
+  assert.deepEqual(settingsInput(form), { ...settings, gather: false });
+  form.set("gather", "on");
+  assert.equal(settingsInput(form).gather, true);
   form.set("watch", "error");
   assert.equal(settingsInput(form).watch, "error");
   form.delete("enabled");

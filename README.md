@@ -630,6 +630,40 @@ and run `SIGNALOPS_LIVE_INVESTIGATION=1 go test ./apps/api/internal/workspace -r
 Confirm the individual test passed rather than skipped. Rolling back migration 8
 deletes investigation settings, budgets and reports.
 
+### Gather evidence across sources (Milestone 11)
+
+Under **AI investigation → Investigation settings**, enable **Gather evidence from other sources**. This repository setting starts off. Manual and scheduled investigations use the same read-only search of normalized signals already ingested. No new provider requests, credentials or investigation credits are needed for the search.
+
+SignalOps considers the latest 100 observations within 30 minutes either side of the triggering observation, from other sources in the same workspace, repository and environment. Missing environments match only other missing environments. Only separate open or investigating incidents qualify. An exact trace match ranks first, followed by service plus endpoint, then service plus release. Newer observations break ties. The worker selects up to three groups without changing incident membership.
+
+The report shows which matches fit after current evidence and code. Claude receives the signal ID, title, provider kind, observation time and reason. The lookup does not copy raw trace IDs, attributes or event bodies. Titles can still contain sensitive information. A match suggests a lead, not a root cause.
+
+**Demo walkthrough** — Use a test repository with completed analysis, two generic webhook sources, and critical-only monitoring. Enable evidence gathering before delivery. Send the first event to one source and the second to the other with distinct delivery IDs. Use the default correlation threshold of 75 so service and release alone leave the incidents separate.
+
+```json
+{
+  "id": "demo-pool-1",
+  "title": "Connection wait time rising",
+  "severity": "warning",
+  "service": "checkout",
+  "environment": "demo",
+  "release": "v42"
+}
+```
+
+```json
+{
+  "id": "demo-pay-1",
+  "title": "Payment requests timing out",
+  "severity": "critical",
+  "service": "checkout",
+  "environment": "demo",
+  "release": "v42"
+}
+```
+
+Wait for the minute scheduler and open the critical incident’s investigation. Look for **Automatic**, then **Evidence from other sources** and **Same service and release**. Compare the diagnosis with the pinned source lines before reviewing the draft. Leave publication unchecked. These synthetic events demonstrate matching, not an actual outage.
+
 ### Persistent incident memory
 
 Apply migrations through 14 and open **AI investigation → My incident memory**.

@@ -117,6 +117,12 @@ func (h *Handler) runInvestigation(parent context.Context, j investigationJob) (
 			return err
 		}
 		var err error
+		if p.Gather {
+			in.Matches, err = j.gather(ctx, tx)
+			if err != nil {
+				return err
+			}
+		}
 		mode, encrypted, candidates, err = j.recall(ctx, tx)
 		return err
 	})
@@ -152,14 +158,18 @@ func (h *Handler) runInvestigation(parent context.Context, j investigationJob) (
 		results = h.searchExa(ctx, j.analysisJob, p)
 		in.External = results
 	}
+	found := len(in.Matches)
 	report, reason := h.diagnose(ctx, p, &in, archive)
 	if reason != "" {
 		return reason
 	}
-	if mode != "off" || p.ExaGateway != "" {
+	if p.Gather || mode != "off" || p.ExaGateway != "" {
 		var fields map[string]json.RawMessage
 		if json.Unmarshal(report, &fields) != nil {
 			return "invalid_report"
+		}
+		if p.Gather {
+			fields["gather"], _ = json.Marshal(map[string]any{"found": found, "supplied": append([]signalEvidence{}, in.Matches...)})
 		}
 		if mode != "off" {
 			sources := []pastIncident{}
