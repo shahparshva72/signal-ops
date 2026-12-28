@@ -119,6 +119,13 @@ with sync_playwright() as p:
     def route(r):
         path = r.request.url.split("test.local")[-1].split("#")[0]
         if path.startswith("/api/"):
+            if path.endswith("/investigations/j/issues"):
+                body = r.request.post_data_json
+                assert body["approved"] and body["destination"] == "team/api"
+                assert body["title"] == "Reviewed checkout failure"
+                assert "Database timeout" in body["body"]
+                r.fulfill(status=201, json={"url": "https://github.com/team/api/issues/1"})
+                return
             if path.endswith("/incidents"):
                 if r.request.method == "POST":
                     body = r.request.post_data_json
@@ -264,13 +271,20 @@ with sync_playwright() as p:
             ),
         )
         page.get_by_text("Refresh history").click()
-        page.get_by_text("Database timeout").wait_for()
+        page.get_by_text("Database timeout",exact=True).wait_for()
         page.get_by_text("Memory is from a different revision.").wait_for()
         assert (
             page.get_by_text("main.go:2").get_attribute("href")
             == "https://github.com/team/api/blob/" + "a" * 40 + "/main.go#L2"
         )
-        print("Investigation opt-in, queue and pinned report passed.")
+        page.get_by_text("Review issue draft").click()
+        page.check("[name=approved]")
+        page.fill("[name=title]", "Reviewed checkout failure")
+        assert not page.is_checked("[name=approved]")
+        page.check("[name=approved]")
+        page.get_by_text("Publish issue", exact=True).click()
+        page.get_by_text("View published issue", exact=False).wait_for()
+        print("Investigation, draft edits, approval and mocked publication passed.")
         page.goto("http://test.local/#incidents")
         page.get_by_text("Correlation settings", exact=True).click()
         page.fill("[name=threshold]", "90")

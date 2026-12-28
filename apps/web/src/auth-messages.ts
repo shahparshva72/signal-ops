@@ -5,6 +5,29 @@ import type { ApiError } from "./auth-api.ts";
 export type Problem = { readonly message: string; readonly reauthorize: boolean };
 
 const problems: Record<string, Problem> = {
+  issue_invalid: {
+    message:
+      "Approve the draft and check the title, body and destination. The body limit is 12,000 UTF-8 bytes.",
+    reauthorize: false,
+  },
+  issue_missing: {
+    message: "The investigation is unavailable or moved. Refresh history.",
+    reauthorize: false,
+  },
+  issue_reserved: {
+    message:
+      "This destination already has a publication or a pending request. Check the tracker before retrying.",
+    reauthorize: false,
+  },
+  issue_uncertain: {
+    message:
+      "Publication could not be confirmed. Check the tracker. Repeat submissions are blocked to avoid duplicates.",
+    reauthorize: false,
+  },
+  issue_rejected: {
+    message: "The tracker rejected the request. Verify permissions, credentials and destination.",
+    reauthorize: false,
+  },
   incident_scope: {
     message:
       "This merge crosses a repository or environment boundary. Review correlation settings.",

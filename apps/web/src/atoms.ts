@@ -49,3 +49,14 @@ export const editIncidentFor = Atom.family((ws: string) =>
     ).pipe(Effect.tap(() => Effect.sync(() => registry.refresh(incidentBoardFor(ws))))),
   ),
 );
+
+export const publishIssueFor = Atom.family((key: string) => {
+  const [scope, , run] = key.split("#");
+  const path =
+    scope!.split("/signals/")[0] + "/investigations/" + encodeURIComponent(run!) + "/issues";
+  return Atom.fn<Record<string, unknown>>()((body, { registry }) =>
+    withSession(registry, (csrf) =>
+      mutateJson(Schema.Struct({ url: Schema.String }), path, "POST", csrf, body),
+    ),
+  );
+});

@@ -88,8 +88,8 @@ variables; they do not load `.env` automatically. Compose reads `.env` itself.
 
 ## Migrations
 
-Create sequential pairs such as `000010_add_projects.up.sql` and
-`000010_add_projects.down.sql` in `apps/api/migrations`. SQL is embedded at build
+Create sequential pairs such as `000011_add_projects.up.sql` and
+`000011_add_projects.down.sql` in `apps/api/migrations`. SQL is embedded at build
 time, so rebuild containers after adding a migration.
 
 ```sh
@@ -428,7 +428,7 @@ back drops all analysis jobs and summaries.
 
 ## Signals and connectors
 
-Apply migrations through version 9 and restart the API. Connect a GitHub repository. In **Integrations → Add integration**, choose a provider, select the project and repository, and enter a
+Apply migrations through version 10 and restart the API. Connect a GitHub repository. In **Integrations → Add integration**, choose a provider, select the project and repository, and enter a
 unique secret. Owners and admins manage connections. All workspace members can read
 the latest 100 grouped signals across active repositories. Titles may contain private
 data. Redact upstream and send only what the whole workspace can see.
@@ -508,7 +508,7 @@ Test with `uv run --with mcp==1.30.0 tools/test_mcp_bridge.py`.
 
 ### Incident correlation
 
-Apply migration 9 before starting this API. Each pre-existing signal group starts in
+Apply migrations through version 10 before starting this API. Each pre-existing signal group starts in
 its own open incident. Under **Incidents → Correlation settings**, owners and admins
 can tune grouping, reopen behavior and optional AI review. Members can read the
 board. Changes apply to future deliveries. The board lists the 100 most recently
@@ -581,7 +581,7 @@ deduplication and grouping for every provider.
 
 For trusted deployments only, use the same GitHub App, Sprites and Claude credentials
 as repository intelligence. Restrict logins to trusted users. The operator's subscription
-pays for all managers' calls. Apply migration 8, restart the API, analyze the linked
+pays for all managers' calls. Apply migrations through version 10, restart the API, analyze the linked
 repository and ingest a signal. Open **Signals → AI investigation → Investigation settings**.
 Enable the linked repository, save, then choose **Run investigation**.
 
@@ -630,9 +630,38 @@ and run `SIGNALOPS_LIVE_INVESTIGATION=1 go test ./apps/api/internal/workspace -r
 Confirm the individual test passed rather than skipped. Rolling back migration 8
 deletes investigation settings, budgets and reports.
 
+### Review and publish an issue
+
+Apply migration 10. From a completed signal or incident investigation, open
+**Review issue draft**. The browser uses the existing report to prepare Markdown
+with observations, a hypothesis, proposed steps, suggested fix and pinned source
+links. There is no extra model call. Edits are local until publication and are
+lost on reload. Review the entire text, including mentions and private links,
+before checking approval. Changes reset approval.
+
+- **GitHub** publishes to the investigation repository using the signed-in
+  manager's GitHub App user token. Grant the app Issues read and write and
+  approve the updated installation permissions. The user also needs issue access.
+- **Linear** requires a team UUID and a personal API key for that submission.
+  Use a restricted key. The API sends it only to Linear and does not persist it.
+  Choose a team authorized to receive the repository details.
+
+The API checks manager permissions, ownership of the completed report and
+live repository access. It reserves one publication per workspace, repository,
+signal or incident, provider and destination. Repeating the same request as
+the requester returns the saved link. Changing the text does not update an
+existing ticket. This is local duplicate protection, not a search of the tracker.
+An incident and its individual signals have separate publication scopes.
+
+A definitive provider rejection releases the reservation. A crash, ambiguous
+response or timeout leaves a reservation with no URL to prevent accidental
+duplicates. Check the tracker before reconciling such rows in
+`issue_publications`. There is no automated retry. Rolling back migration 10
+removes the local records but leaves external tickets intact.
+
 ### Managed MCP on Fly Sprites
 
-Rebuild the API and apply migrations through version 9. Set `SPRITES_TOKEN` and
+Rebuild the API and apply migrations through version 10. Set `SPRITES_TOKEN` and
 `MCP_OPERATOR_GITHUB_ID` (the deployment operator's numeric GitHub user ID)
 and restart. That user must also be a workspace owner or admin. Under
 **Integrations → Deployment-wide MCP policy**, approve exact trusted hostnames
