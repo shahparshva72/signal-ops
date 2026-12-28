@@ -65,7 +65,7 @@ with sync_playwright() as p:
     investigation = dict(
         settings=dict(
             enabled=False,
-            watch="",
+            watch="", exa_gateway="", exa_query="",
             model="haiku",
             context_kib=64,
             daily=10,
@@ -74,7 +74,7 @@ with sync_playwright() as p:
             instructions="",
         ),
         available=True,
-        monitoring=None,
+        monitoring=None, exa_prefix="so-exa-example-",
         used=0,
         head="a" * 40,
         history=[],

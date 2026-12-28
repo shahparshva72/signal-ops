@@ -13,6 +13,8 @@ import { investigationsFor } from "./atoms.ts";
 
 const settings = {
   enabled: true,
+  exa_gateway: "",
+  exa_query: "",
   watch: "critical",
   model: "haiku",
   daily: 5,
@@ -24,6 +26,7 @@ const settings = {
 const view: View = {
   settings,
   monitoring: null,
+  exa_prefix: "so-exa-test-",
   available: true,
   head: "abc",
   used: 0,
@@ -121,4 +124,12 @@ test("monitoring distinguishes unavailable, delayed, waiting and budget states",
     monitoringStatus({ ...active, monitoring: { ...monitoring, last_scan: "2026-12-02" } }),
     "Scanning",
   );
+});
+
+test("Exa settings accept the Fly search URL and send only the approved query", () => {
+  const form = new FormData();
+  form.set("exa_gateway", "http://sprite.internal/v1/gateway/exa/conn_demo/search");
+  form.set("exa_query", " public docs ");
+  assert.equal(settingsInput(form).exa_gateway, "http://sprite.internal/v1/gateway/exa/conn_demo");
+  assert.equal(settingsInput(form).exa_query, "public docs");
 });

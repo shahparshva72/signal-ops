@@ -18,6 +18,28 @@ function Report({ run, repo, head }: { run: View["history"][number]; repo: strin
       {run.failure ? <p role="alert">{failures[run.failure] ?? "Investigation failed."}</p> : null}
       {report ? (
         <>
+          {report.exa !== undefined ? (
+            <section>
+              <h5 className="font-semibold">Exa · external background</h5>
+              {report.exa?.length ? (
+                <ul>
+                  {report.exa.map((source, i) => (
+                    <li key={i}>
+                      <a className="underline" target="_blank" rel="noreferrer" href={source.url}>
+                        {source.title} · {source.url}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p>
+                  {report.exa === null
+                    ? "Search unavailable. Check Fly connector access."
+                    : "No usable search results."}
+                </p>
+              )}
+            </section>
+          ) : null}
           <h5 className="font-semibold">Reported observations</h5>
           <ul className="list-disc pl-5">
             {report.evidence.map((fact, i) => (
@@ -144,6 +166,38 @@ export function InvestigationPanel({ scope, repo }: { scope: string; repo: strin
                 <input type="checkbox" name="enabled" defaultChecked={p.enabled} /> Enable AI for{" "}
                 {repo}
               </label>
+              <fieldset className="min-w-0 space-y-2 rounded border p-3">
+                <legend>Exa search via Fly Sprites · optional</legend>
+                <p className={muted}>
+                  In Fly → Sprites → Connectors, configure Exa and restrict access to this name
+                  prefix only. Never enter an API key here.
+                </p>
+                <code className="break-all">{data.exa_prefix}</code>
+                <label className="grid gap-1">
+                  Fly Exa gateway URL
+                  <input
+                    className={field}
+                    name="exa_gateway"
+                    type="url"
+                    defaultValue={p.exa_gateway}
+                    placeholder="http://sprite.internal/v1/gateway/exa/conn_…"
+                  />
+                </label>
+                <label className="grid gap-1">
+                  Public search query
+                  <input
+                    className={field}
+                    name="exa_query"
+                    defaultValue={p.exa_query}
+                    maxLength={240}
+                    placeholder="PostgreSQL connection pool timeout troubleshooting"
+                  />
+                </label>
+                <p className={muted}>
+                  Each manual or automatic run sends this exact query to Exa and may incur charges.
+                  Use public terms only. Clear both fields to disable.
+                </p>
+              </fieldset>
               <label className="grid gap-1">
                 Always-on investigations
                 <select name="watch" defaultValue={p.watch} className={field}>

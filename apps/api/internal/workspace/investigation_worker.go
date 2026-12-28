@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"time"
@@ -108,9 +109,25 @@ func (h *Handler) runInvestigation(parent context.Context, j investigationJob) (
 	if err != nil {
 		return "snapshot_failed"
 	}
+	var results []exaResult
+	if p.ExaGateway != "" {
+		results = h.searchExa(ctx, j.analysisJob, p)
+		in.External = results
+	}
 	report, reason := h.diagnose(ctx, p, in, archive)
 	if reason != "" {
 		return reason
+	}
+	if p.ExaGateway != "" {
+		var fields map[string]json.RawMessage
+		if json.Unmarshal(report, &fields) != nil {
+			return "invalid_report"
+		}
+		for i := range results {
+			results[i].Text = ""
+		}
+		fields["exa"], _ = json.Marshal(results)
+		report, _ = json.Marshal(fields)
 	}
 	if _, err = h.authorizeRevision(ctx, &j.analysisJob); err != nil {
 		return "github_access"

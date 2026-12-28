@@ -1,6 +1,9 @@
 import { Schema } from "effect";
 
 const Report = Schema.Struct({
+  exa: Schema.optional(
+    Schema.NullOr(Schema.Array(Schema.Struct({ title: Schema.String, url: Schema.String }))),
+  ),
   evidence: Schema.Array(Schema.String),
   hypothesis: Schema.String,
   confidence: Schema.Literals(["low", "medium", "high"]),
@@ -10,6 +13,7 @@ const Report = Schema.Struct({
 });
 export const InvestigationView = Schema.Struct({
   available: Schema.Boolean,
+  exa_prefix: Schema.String,
   monitoring: Schema.NullOr(
     Schema.Struct({
       owner: Schema.String,
@@ -22,6 +26,8 @@ export const InvestigationView = Schema.Struct({
   head: Schema.String,
   settings: Schema.Struct({
     enabled: Schema.Boolean,
+    exa_gateway: Schema.String,
+    exa_query: Schema.String,
     watch: Schema.Literals(["", "critical", "error"]),
     model: Schema.Literals(["haiku", "sonnet", "opus"]),
     timeout: Schema.Number,
@@ -99,6 +105,10 @@ export function runState(view: View) {
 export function settingsInput(form: FormData) {
   return {
     enabled: form.has("enabled"),
+    exa_gateway: String(form.get("exa_gateway") ?? "")
+      .trim()
+      .replace(/\/search$|\/$/, ""),
+    exa_query: String(form.get("exa_query") ?? "").trim(),
     watch: form.has("enabled") ? String(form.get("watch") ?? "") : "",
     model: form.get("model"),
     daily: Number(form.get("daily")),
