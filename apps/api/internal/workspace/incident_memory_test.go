@@ -48,3 +48,13 @@ func TestMemoryBudget(t *testing.T) {
 }
 
 func (h *Handler) UseTestRanker(rt http.RoundTripper) { h.pineconeTransport = rt }
+
+func TestDirectRerankRejectsStoredGateway(t *testing.T) {
+	transport := mockSpriteHTTP(func(*http.Request) (*http.Response, error) {
+		t.Fatal("gateway URL sent as a direct credential")
+		return nil, nil
+	})
+	if _, ok := rerank(context.Background(), transport, "https://api.sprites.dev/v1/gateway/pinecone/conn_test", "query", []pastIncident{{Title: "A"}}); ok {
+		t.Fatal("accepted gateway URL")
+	}
+}

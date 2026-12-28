@@ -37,6 +37,7 @@ func TestPrivateIncidentMemory(t *testing.T) {
 		t.Fatal("unrelated memory")
 	}
 	save(`{"mode":"pinecone"}`, 400)
+	save(`{"mode":"pinecone","key":"http://sprite.internal/v1/gateway/pinecone/conn_test"}`, 400)
 	save(`{"mode":"pinecone","key":"TEST_CANARY"}`, 200)
 	save(`{"mode":"pinecone"}`, 200)
 	if r := f.owner.request("GET", f.url, ""); r.Code != 200 || strings.Contains(r.Body.String(), "TEST_CANARY") || !strings.Contains(r.Body.String(), `"recall":"pinecone"`) {

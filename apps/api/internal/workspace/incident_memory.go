@@ -57,7 +57,7 @@ func (h *Handler) saveMemory(ctx context.Context, tx pgx.Tx, j analysisJob, p me
 			}
 			return nil
 		}
-		if len(p.Key) > 512 || strings.IndexFunc(p.Key, func(r rune) bool { return r < 33 || r > 126 }) >= 0 {
+		if !validPineconeKey(p.Key) {
 			return invalid
 		}
 		cipher, err := h.sourceCipher()
@@ -153,7 +153,16 @@ func rankRequest(title string, items []pastIncident) []byte {
 	return body
 }
 
+func validPineconeKey(key string) bool {
+	return key != "" && len(key) <= 512 && !strings.Contains(key, "://") &&
+		strings.IndexFunc(key, func(r rune) bool { return r < 33 || r > 126 }) < 0
+}
+
 func rerank(ctx context.Context, transport http.RoundTripper, key, title string, items []pastIncident) ([]pastIncident, bool) {
+	// Older preferences may contain a gateway URL pasted into the key field.
+	if !validPineconeKey(key) {
+		return nil, false
+	}
 	body := rankRequest(title, items)
 	req, err := http.NewRequestWithContext(ctx, "POST", "https://api.pinecone.io/rerank", bytes.NewReader(body))
 	if err != nil {
