@@ -34,6 +34,7 @@ type issueFixture struct {
 	respond        func(r *http.Request, body string) (*http.Response, error)
 	stray          []string
 	github, linear atomic.Int32
+	requests       atomic.Int32
 	src            string
 	incident       string
 	anchor         string
@@ -129,7 +130,11 @@ func linearIssue(team string) string {
 // publish returns the status, error code and link, and fails on any leaked provider detail.
 func (f *issueFixture) publish(client *sessionClient, path, body string) (int, string, string) {
 	f.t.Helper()
-	r := client.request("POST", path, body)
+	// The API limits requests per client address; this matrix would exhaust one.
+	from := *client
+	n := f.requests.Add(1)
+	from.addr = fmt.Sprintf("10.9.%d.%d:1000", n/250, n%250+1)
+	r := from.request("POST", path, body)
 	if strings.Contains(r.Body.String(), rawCanary) || strings.Contains(r.Body.String(), keyCanary) {
 		f.t.Fatal("provider detail or key in the response:", r.Body.String())
 	}
