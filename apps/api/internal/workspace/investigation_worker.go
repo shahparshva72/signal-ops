@@ -114,7 +114,7 @@ func (h *Handler) runInvestigation(parent context.Context, j investigationJob) (
 		results = h.searchExa(ctx, j.analysisJob, p)
 		in.External = results
 	}
-	report, reason := h.diagnose(ctx, p, in, archive)
+	report, reason := h.diagnose(ctx, p, &in, archive)
 	if reason != "" {
 		return reason
 	}
@@ -122,6 +122,9 @@ func (h *Handler) runInvestigation(parent context.Context, j investigationJob) (
 		var fields map[string]json.RawMessage
 		if json.Unmarshal(report, &fields) != nil {
 			return "invalid_report"
+		}
+		if len(results) > 0 && len(in.External) == 0 {
+			fields["exa_omitted"] = json.RawMessage("true")
 		}
 		for i := range results {
 			results[i].Text = ""

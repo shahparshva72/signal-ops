@@ -3,9 +3,14 @@ package workspace
 import (
 	"context"
 	"encoding/base64"
+	"io"
+	"net/http"
 	"os"
 	"os/exec"
+	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 func TestExaIsolation(t *testing.T) {
@@ -62,4 +67,48 @@ func TestLiveExa(t *testing.T) {
 	if len(h.searchExa(context.Background(), j, investigationSettings{Timeout: 60, ExaGateway: gateway, ExaQuery: "PostgreSQL connection pool documentation"})) == 0 {
 		t.Fatal("no usable search results")
 	}
+}
+
+func TestExaSlowDeleteDoesNotBlockDiagnosis(t *testing.T) {
+	t.Setenv("SPRITES_TOKEN", "fake")
+	started, release, finished := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	defer unblock()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	provider := spriteProvider{namePrefix: "so-exa-test-", transport: mockSpriteHTTP(func(r *http.Request) (*http.Response, error) {
+		if r.Method == "DELETE" {
+			close(started)
+			select {
+			case <-release:
+			case <-r.Context().Done():
+				t.Error("cleanup canceled with search")
+			}
+			close(finished)
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("ok"))}, nil
+	})}
+	returned := make(chan error, 1)
+	go func() { _, err := provider.Execute(ctx, []byte("pass")); returned <- err }()
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("no deletion")
+	}
+	cancel()
+	select {
+	case err := <-returned:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("slow deletion held diagnosis")
+	}
+	select {
+	case <-finished:
+		t.Fatal("cleanup ended early")
+	default:
+	}
+	unblock()
+	<-finished
 }

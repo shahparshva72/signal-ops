@@ -493,3 +493,25 @@ func TestExaSettingsValidation(t *testing.T) {
 		t.Fatal(searches, diagnoses)
 	}
 }
+
+func TestExaOversizedContextPreservesLocalDiagnosis(t *testing.T) {
+	f := newWatchFixture(t)
+	f.put(exaSettings(exaTestGateway, "public docs", "", 100))
+	signal, incident := f.event("error")
+	if code := f.manual(f.owner, signal, incident); code != 202 {
+		t.Fatal(code)
+	}
+	// Escaping expands each ampersand to six bytes in the serialized prompt.
+	row := fmt.Sprintf(`{"url":"https://example.org/?%s","title":"%s","text":"%s"}`, strings.Repeat("&", 480), strings.Repeat("&", 140), strings.Repeat("&", 500))
+	agent := &searchAgent{search: func(context.Context) ([]byte, error) { return exaFrame("[" + row + "," + row + "," + row + "]"), nil }}
+	f.drain(agent)
+	if searches, diagnoses := agent.count(); searches != 1 || diagnoses != 1 {
+		t.Fatal(searches, diagnoses)
+	}
+	if prompt := agent.prompts[0]; strings.Contains(prompt, "untrusted_public_search") || !strings.Contains(prompt, "package main") || len(prompt) > 16384 {
+		t.Fatal("unexpected prompt")
+	}
+	if got := f.scalar(`SELECT status||' '||(report->>'exa_omitted')||' '||jsonb_array_length(report->'exa')::text FROM investigations WHERE workspace_id=$1`, f.ws); got != "completed true 3" {
+		t.Fatal(got)
+	}
+}

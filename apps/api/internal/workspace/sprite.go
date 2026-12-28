@@ -133,13 +133,27 @@ func (p spriteProvider) Execute(ctx context.Context, program []byte, domains ...
 	if _, err := call(ctx, "POST", "", "application/json", bytes.NewReader(payload)); err != nil {
 		return nil, err
 	}
-	defer func() {
+	destroy := func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		if _, err := call(cleanup, "DELETE", "/"+name, "application/json", nil); err != nil {
 			slog.Warn("sprite cleanup required", "sprite", name)
 		}
-	}()
+	}
+	if p.namePrefix == "" {
+		defer destroy()
+	} else {
+		// Only the dedicated search Sprite has a custom prefix. Wait for normal
+		// deletion, but let a slow DELETE finish on its independent cleanup deadline.
+		defer func() {
+			done := make(chan struct{})
+			go func() { defer close(done); destroy() }()
+			select {
+			case <-done:
+			case <-ctx.Done():
+			}
+		}()
+	}
 
 	if len(domains) > 0 {
 		policy := networkFor(domains)

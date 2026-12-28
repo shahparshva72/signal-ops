@@ -146,6 +146,10 @@ func (in *incident) sample(archive []byte) error {
 
 func (in *incident) prompt(limit int) (string, error) {
 	// Bound the serialized prompt, including JSON escaping and the instruction prefix.
+	// Fit the local evidence first. Optional search must never evict code,
+	// related signals or memory, even when JSON escaping expands the results.
+	external := in.External
+	in.External = nil
 	files := in.Files
 	in.Files = map[string]string{}
 	// The model reads line numbers instead of counting them: counting escaped
@@ -195,6 +199,13 @@ func (in *incident) prompt(limit int) (string, error) {
 	}
 	if len(s) > limit {
 		return "", errAnalysis
+	}
+	if len(external) > 0 {
+		in.External = external
+		if enriched := render(); len(enriched) <= limit {
+			return enriched, nil
+		}
+		in.External = nil
 	}
 	return s, nil
 }
@@ -247,7 +258,7 @@ func decodeDiagnosis(out []byte, files map[string]string) (json.RawMessage, erro
 	return json.Marshal(d)
 }
 
-func (h *Handler) diagnose(ctx context.Context, p investigationSettings, in incident, archive []byte) (json.RawMessage, string) {
+func (h *Handler) diagnose(ctx context.Context, p investigationSettings, in *incident, archive []byte) (json.RawMessage, string) {
 	if err := in.sample(archive); err != nil {
 		return nil, "snapshot_failed"
 	}

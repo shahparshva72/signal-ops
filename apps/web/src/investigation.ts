@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 
 const Report = Schema.Struct({
+  exa_omitted: Schema.optional(Schema.Boolean),
   exa: Schema.optional(
     Schema.NullOr(Schema.Array(Schema.Struct({ title: Schema.String, url: Schema.String }))),
   ),

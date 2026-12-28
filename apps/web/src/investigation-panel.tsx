@@ -21,6 +21,9 @@ function Report({ run, repo, head }: { run: View["history"][number]; repo: strin
           {report.exa !== undefined ? (
             <section>
               <h5 className="font-semibold">Exa · external background</h5>
+              {report.exa_omitted ? (
+                <p>These results exceeded the context limit. Claude did not receive them.</p>
+              ) : null}
               {report.exa?.length ? (
                 <ul>
                   {report.exa.map((source, i) => (

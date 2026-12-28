@@ -341,6 +341,11 @@ with sync_playwright() as p:
             investigation["history"][0]["report"]["exa"] = exa
             page.get_by_text("Refresh history").click()
             page.get_by_text(expected, exact=True).wait_for()
+        omitted = page.get_by_text("These results exceeded the context limit. Claude did not receive them.", exact=True)
+        assert not omitted.count()
+        investigation["history"][0]["report"]["exa_omitted"] = True
+        page.get_by_text("Refresh history").click()
+        omitted.wait_for()
         link = page.get_by_text("Pooling guide · " + long_url, exact=True)
         assert link.get_attribute("href") == long_url and link.get_attribute("rel") == "noreferrer"
         page.set_viewport_size({"width": 390, "height": 800})

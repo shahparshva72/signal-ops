@@ -650,7 +650,10 @@ deletes investigation settings, budgets and reports.
    sends no incident, code or Claude token to the search Sprite. Search
    failure is shown separately and local diagnosis continues within the
    remaining timeout. The search may use up to a third of the investigation
-   timeout, and never more than 20 seconds. A search result is not evidence
+   timeout, and never more than 20 seconds. Slow Sprite deletion can finish in
+   the background. Local evidence takes priority over external context. If
+   results do not fit, the report keeps the links and marks them as withheld
+   from Claude. A search result is not evidence
    of the root cause.
 
 For an optional live smoke test, grant a dedicated test connector the prefix
