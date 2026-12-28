@@ -42,6 +42,14 @@ export const describeAuditEvent = (event: AuditEvent) => {
       return `${actor} connected a ${text(metadata.kind)} source`;
     case "source_removed":
       return `${actor} removed a ${text(metadata.kind)} source`;
+    case "issue_requested":
+      return actor + " requested issue publication";
+    case "issue_published":
+      return actor + " published an issue";
+    case "issue_released":
+      return actor + " cleared an unconfirmed issue request";
+    case "issue_rejected":
+      return actor + " received a rejection from the tracker";
     case "incident_defaults":
       return actor + " changed incident source defaults";
     case "incident_settings":

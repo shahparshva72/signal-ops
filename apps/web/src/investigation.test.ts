@@ -19,7 +19,7 @@ const settings = {
   product: "Parcel tracker",
   instructions: "Prioritize checkout",
 } as const;
-const view: View = { settings, available: true, head: "abc", used: 0, history: [] };
+const view: View = { settings, available: true, head: "abc", used: 0, history: [], issues: [] };
 const run = {
   id: "1",
   model: "haiku",

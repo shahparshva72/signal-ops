@@ -4,7 +4,7 @@ import { InvestigationView, type View } from "./investigation.ts";
 import { whenSignedIn, withSession } from "./auth-atoms.ts";
 import { fetchStatus, requestJson, type Status } from "./api.ts";
 import { mutateJson } from "./workspace-api.ts";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 
 export const statusAtom = Atom.make(() => fetchStatus);
 
@@ -47,5 +47,28 @@ export const editIncidentFor = Atom.family((ws: string) =>
     withSession(registry, (csrf) =>
       mutateJson(Schema.Struct({ id: Schema.String }), incidentPath(ws), "POST", csrf, body),
     ).pipe(Effect.tap(() => Effect.sync(() => registry.refresh(incidentBoardFor(ws))))),
+  ),
+);
+
+// Keyed by the private history key plus run and provider, so one draft's result never shows on another.
+const issuePath = (key: string) => {
+  const [scope, , run] = key.split("#");
+  return scope!.split("/signals/")[0] + "/investigations/" + encodeURIComponent(run!) + "/issues";
+};
+// Refresh after failures too: a refusal often means the list of publications changed.
+const refreshIssues = (registry: AtomRegistry.AtomRegistry, key: string) =>
+  Effect.sync(() => registry.refresh(investigationsFor(key.split("#").slice(0, 2).join("#"))));
+export const publishIssueFor = Atom.family((key: string) =>
+  Atom.fn<Record<string, unknown>>()((body, { registry }) =>
+    withSession(registry, (csrf) =>
+      mutateJson(Schema.Struct({ url: Schema.String }), issuePath(key), "POST", csrf, body),
+    ).pipe(Effect.ensuring(refreshIssues(registry, key))),
+  ),
+);
+export const releaseIssueFor = Atom.family((key: string) =>
+  Atom.fn<Record<string, unknown>>()((body, { registry }) =>
+    withSession(registry, (csrf) =>
+      mutateJson(Schema.Struct({ id: Schema.String }), issuePath(key), "DELETE", csrf, body),
+    ).pipe(Effect.ensuring(refreshIssues(registry, key))),
   ),
 );

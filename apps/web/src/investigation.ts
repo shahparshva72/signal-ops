@@ -33,6 +33,15 @@ export const InvestigationView = Schema.Struct({
       report: Schema.NullOr(Report),
     }),
   ),
+  // What already went out for this signal or incident. Only the publisher sees the link.
+  issues: Schema.Array(
+    Schema.Struct({
+      provider: Schema.String,
+      destination: Schema.String,
+      url: Schema.NullOr(Schema.String),
+      pending: Schema.Boolean,
+    }),
+  ),
 });
 export type View = typeof InvestigationView.Type;
 /** Every failure code the worker can store, with what the user can do about it. */

@@ -56,6 +56,8 @@ func (h *Handler) Routes() http.Handler {
 		r.Post("/repositories/{repositoryID}/analysis", h.analysis)
 		r.Get("/mcp-policy", h.executionPolicy)
 		r.Put("/mcp-policy", h.executionPolicy)
+		r.Post("/investigations/{runID}/issues", h.publishIssue)
+		r.Delete("/investigations/{runID}/issues", h.releaseIssue)
 		r.Get("/incidents", h.incidents)
 		r.Post("/incidents", h.editIncident)
 		r.Get("/signals", h.signals)
