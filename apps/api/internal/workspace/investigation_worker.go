@@ -146,11 +146,28 @@ func (h *Handler) runInvestigation(parent context.Context, j investigationJob) (
 				return err
 			}
 		}
+		return nil
+	})
+	if err != nil {
+		return "access_revoked"
+	}
+	// Memory is optional context: a failed lookup skips it, lost access still stops the run.
+	// A separate transaction keeps a failed query from discarding the gathered signals.
+	authorized := false
+	err = pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		if err := j.authorize(ctx, tx); err != nil {
+			return err
+		}
+		authorized = true
+		var err error
 		mode, encrypted, candidates, err = j.recall(ctx, tx)
 		return err
 	})
 	if err != nil {
-		return "access_revoked"
+		if !authorized {
+			return "access_revoked"
+		}
+		mode, encrypted, candidates = "unavailable", nil, nil
 	}
 	if p.Gather {
 		if err := record("Stored signals", fmt.Sprintf("%d matches", len(in.Matches))); err != nil {
