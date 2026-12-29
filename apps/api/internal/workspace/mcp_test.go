@@ -173,3 +173,18 @@ func TestSpriteCleanupAfterFailure(t *testing.T) {
 		t.Fatal(methods, err)
 	}
 }
+
+func (h *Handler) DiscoverForTest(ctx context.Context, provider ExecutionProvider) error {
+	h.execution = provider
+	return h.processMCP(ctx)
+}
+
+func TestLookupLimits(t *testing.T) {
+	p := investigationSettings{Timeout: 60, Model: "haiku", Daily: 10, Context: 16}
+	for _, n := range []int{-1, 0, 1, 4, 5, 30, 31, 61} {
+		p.MCPSeconds = n
+		if p.valid() != (n == 0 || n == 5 || n == 30) {
+			t.Fatal(n)
+		}
+	}
+}

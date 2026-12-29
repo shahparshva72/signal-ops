@@ -1,5 +1,5 @@
 import { IssueEditor } from "./issue-editor.tsx";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { investigationsFor, investigateFor } from "./atoms.ts";
 import {
@@ -30,6 +30,26 @@ function ReportSection({ title, children }: { title: ReactNode; children: ReactN
 
 function Report({ run, repo, head }: { run: View["history"][number]; repo: string; head: string }) {
   const report = run.report;
+  const sourceLink = (ref: NonNullable<typeof report>["references"][number]) => (
+    <a
+      className="underline"
+      target="_blank"
+      rel="noreferrer"
+      href={
+        "https://github.com/" +
+        repo +
+        "/blob/" +
+        run.commit_sha +
+        "/" +
+        ref.path.split("/").map(encodeURIComponent).join("/") +
+        "#L" +
+        ref.line
+      }
+    >
+      {ref.path}:{ref.line}
+    </a>
+  );
+  const unassigned = report?.references.filter((ref) => ref.observation === undefined) ?? [];
   return (
     <div className="space-y-4 break-words text-sm">
       <p className={formHint}>
@@ -55,18 +75,103 @@ function Report({ run, repo, head }: { run: View["history"][number]; repo: strin
       ) : null}
       {report ? (
         <>
+          <section className="space-y-2 rounded-md border border-primary/30 bg-primary/5 p-4">
+            <h5 className="text-xs font-semibold uppercase tracking-widest text-primary">
+              Hypothesis · {report.confidence} confidence
+            </h5>
+            <p className="text-lg leading-snug font-medium">{report.hypothesis}</p>
+            <p className="text-sm text-muted-foreground">
+              Observations {report.evidence.length} · Code citations {report.references.length} ·
+              Signals supplied {report.gather?.supplied.length ?? 0}
+            </p>
+          </section>
+          <ReportSection title="Reported observations">
+            <ol className="space-y-3">
+              {report.evidence.map((fact, i) => (
+                <li key={i} className="grid grid-cols-[auto_1fr] gap-3">
+                  <span className="font-mono text-xs text-primary">
+                    {String(i + 1).padStart(2, "0")}
+                  </span>
+                  <div className="min-w-0">
+                    <p>{fact}</p>
+                    <ul className="mt-1 space-y-1 text-xs text-muted-foreground">
+                      {report.references
+                        .filter((ref) => ref.observation === i + 1)
+                        .map((ref, j) => (
+                          <li key={j}>{sourceLink(ref)}</li>
+                        ))}
+                      {report.signal_citations
+                        ?.filter((citation) => citation.observation === i + 1)
+                        .map((citation, j) => {
+                          const item = report.gather?.supplied.find(
+                            (signal) => signal.id === citation.id,
+                          );
+                          return item ? (
+                            <li key={j}>
+                              <strong className="font-medium text-foreground">
+                                {item.provider}
+                              </strong>{" "}
+                              · {item.title} · {formatTime(item.observed_at)}
+                            </li>
+                          ) : null;
+                        })}
+                    </ul>
+                  </div>
+                </li>
+              ))}
+            </ol>
+            {unassigned.length > 0 ? (
+              <div className="mt-3 space-y-1 border-t pt-3">
+                <h6 className="text-xs font-semibold">Report sources</h6>
+                <ul className="space-y-1 font-mono text-xs">
+                  {unassigned.map((ref, i) => (
+                    <li key={i}>{sourceLink(ref)}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+            {!report.references.length ? (
+              <p className={formHint}>
+                No source lines cited. Check the pinned revision before acting.
+              </p>
+            ) : null}
+          </ReportSection>
+          {report.gather ? (
+            <ReportSection title="Evidence from other sources">
+              <p className={formHint}>
+                {report.gather.found === 0
+                  ? "No matching observations to supply."
+                  : report.gather.supplied.length +
+                    " of " +
+                    report.gather.found +
+                    " matches supplied to Claude."}
+              </p>
+              <ul className="space-y-2">
+                {report.gather.supplied.map((item) => (
+                  <li key={item.id} className="border-l-2 border-primary/40 pl-3">
+                    <p className="break-words">{item.title}</p>
+                    <p className={formHint}>
+                      {item.reason} · {item.provider} · {formatTime(item.observed_at)}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </ReportSection>
+          ) : null}
           {report.recall ? (
             <ReportSection
               title={
                 <>
                   Incident memory ·{" "}
-                  {report.recall.mode === "fallback"
-                    ? "Local (Pinecone unavailable)"
-                    : report.recall.mode === "local"
-                      ? "Local"
-                      : report.recall.mode === "sprites"
-                        ? "Pinecone via Sprites"
-                        : "Pinecone direct"}
+                  {report.recall.mode === "unavailable"
+                    ? "Lookup unavailable"
+                    : report.recall.mode === "fallback"
+                      ? "Local (Pinecone unavailable)"
+                      : report.recall.mode === "local"
+                        ? "Local"
+                        : report.recall.mode === "sprites"
+                          ? "Pinecone via Sprites"
+                          : "Pinecone direct"}
                 </>
               }
             >
@@ -112,43 +217,6 @@ function Report({ run, repo, head }: { run: View["history"][number]; repo: strin
               )}
             </ReportSection>
           ) : null}
-          <ReportSection title="Reported observations">
-            <ul className="list-disc space-y-1 pl-5">
-              {report.evidence.map((fact, i) => (
-                <li key={i}>{fact}</li>
-              ))}
-            </ul>
-          </ReportSection>
-          <ReportSection title={`Hypothesis · ${report.confidence} confidence`}>
-            <p>{report.hypothesis}</p>
-            {report.references.length ? (
-              <ul className="space-y-1 font-mono text-xs">
-                {report.references.map((ref, i) => (
-                  <li key={i}>
-                    <a
-                      className="underline"
-                      target="_blank"
-                      rel="noreferrer"
-                      href={
-                        "https://github.com/" +
-                        repo +
-                        "/blob/" +
-                        run.commit_sha +
-                        "/" +
-                        ref.path.split("/").map(encodeURIComponent).join("/") +
-                        "#L" +
-                        ref.line
-                      }
-                    >
-                      {ref.path}:{ref.line}
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className={formHint}>No source lines cited.</p>
-            )}
-          </ReportSection>
           <ReportSection title="Suggested reproduction steps · untested">
             {report.steps.length ? (
               <ol className="list-decimal space-y-1 pl-5">
@@ -164,6 +232,26 @@ function Report({ run, repo, head }: { run: View["history"][number]; repo: strin
             <p>{report.fix}</p>
           </ReportSection>
         </>
+      ) : null}
+      {run.timeline || run.started_at ? (
+        <ReportSection title="Investigation timeline">
+          <ol className="space-y-2 border-l border-border pl-3">
+            <li>Queued · {formatTime(run.created_at)}</li>
+            {run.started_at ? <li>Started · {formatTime(run.started_at)}</li> : null}
+            {run.timeline?.map((item) => (
+              <li key={item.stage} className="break-words">
+                <strong>{item.stage}</strong> · {item.detail}
+                <div className={formHint}>{formatTime(item.at)}</div>
+              </li>
+            ))}
+            {run.finished_at ? (
+              <li>
+                {run.status === "completed" ? "Completed" : "Failed"} ·{" "}
+                {formatTime(run.finished_at)}
+              </li>
+            ) : null}
+          </ol>
+        </ReportSection>
       ) : null}
     </div>
   );
@@ -277,6 +365,11 @@ export function InvestigationPanel({ scope, repo }: { scope: string; repo: strin
   const result = useAtomValue(investigateFor(scope));
   const problem = resultProblem(view) ?? resultProblem(result);
   const data = view._tag === "Success" ? view.value : null;
+  const runElements = useRef(new Map<string, HTMLDivElement>());
+  const fallback =
+    data?.history[0]?.status === "failed"
+      ? data.history.find((run) => run.status === "completed" && run.report)
+      : undefined;
   const state = data ? runState(data) : null;
   useEffect(() => {
     if (!state?.pending || view.waiting) return;
@@ -356,6 +449,37 @@ export function InvestigationPanel({ scope, repo }: { scope: string; repo: strin
                 <Checkbox className="mt-0.5" name="enabled" defaultChecked={p.enabled} /> Enable AI
                 for {repo}
               </label>
+              <fieldset className="min-w-0 space-y-3 rounded-md border bg-muted/20 p-3">
+                <legend className="px-1 text-xs font-semibold">Signal evidence</legend>
+                <label className={checkboxLabel}>
+                  <Checkbox className="mt-0.5" name="gather" defaultChecked={p.gather} /> Gather
+                  evidence from other sources
+                </label>
+                <p className={formHint}>
+                  For manual and automatic runs, send Claude up to three matching signal summaries
+                  from separate incidents in this repository and environment within 30 minutes. Uses
+                  stored signals only.
+                </p>
+              </fieldset>
+              <fieldset className="min-w-0 space-y-3 rounded-md border bg-muted/20 p-3">
+                <legend className="px-1 text-xs font-semibold">Read-only MCP lookup</legend>
+                <label className={fieldLabel}>
+                  Execution budget (seconds)
+                  <Input
+                    type="number"
+                    name="mcp_seconds"
+                    min={0}
+                    max={60}
+                    defaultValue={p.mcp_seconds ?? 0}
+                  />
+                </label>
+                <p className={formHint}>
+                  0 disables lookups. Choose 5–60 seconds, at most half the investigation timeout.
+                  Each run may use one approved tool matching the service and environment, charged
+                  to MCP limits. Approve tools in Integrations. Up to three recent results go to
+                  Claude.
+                </p>
+              </fieldset>
               <fieldset className="min-w-0 space-y-3 rounded-md border bg-muted/20 p-3">
                 <legend className="px-1 text-xs font-semibold">
                   Exa search via Fly Sprites · optional
@@ -481,19 +605,51 @@ export function InvestigationPanel({ scope, repo }: { scope: string; repo: strin
               {state.reason}
             </p>
           ) : null}
+          {fallback ? (
+            <div className="space-y-2 rounded-md border border-warning/30 bg-warning/5 p-3 text-sm">
+              <p>
+                The latest run failed. Review the previous result before spending another workspace
+                run.
+              </p>
+              <Button
+                type="button"
+                variant="link"
+                size="sm"
+                className="h-auto px-0"
+                onClick={() => {
+                  const element = runElements.current.get(fallback.id);
+                  const trigger = element?.querySelector<HTMLButtonElement>("button");
+                  if (trigger?.getAttribute("aria-expanded") === "false") trigger.click();
+                  window.requestAnimationFrame(() => {
+                    element?.scrollIntoView({ block: "start" });
+                    trigger?.focus();
+                  });
+                }}
+              >
+                Open last completed report · {fallback.commit_sha.slice(0, 8)}
+              </Button>
+            </div>
+          ) : null}
           {data.history.length ? <h4 className="font-semibold">Your recent runs</h4> : null}
           {data.history.map((run, i) => (
-            <Disclosure
+            <div
               key={run.id}
-              open={i === 0}
-              title={`${run.automatic ? "Automatic" : "Manual"} · ${run.status} · ${run.model} · ${formatTime(run.created_at)}`}
-              contentClassName="space-y-3"
+              ref={(element) => {
+                if (element) runElements.current.set(run.id, element);
+                else runElements.current.delete(run.id);
+              }}
             >
-              <Report run={run} repo={repo} head={data.head} />
-              {run.report ? (
-                <IssueEditor scope={scope} repo={repo} run={run} issues={data.issues} />
-              ) : null}
-            </Disclosure>
+              <Disclosure
+                open={i === 0}
+                title={`${run.automatic ? "Automatic" : "Manual"} · ${run.status} · ${run.model} · ${formatTime(run.created_at)}`}
+                contentClassName="space-y-3"
+              >
+                <Report run={run} repo={repo} head={data.head} />
+                {run.report ? (
+                  <IssueEditor scope={scope} repo={repo} run={run} issues={data.issues} />
+                ) : null}
+              </Disclosure>
+            </div>
           ))}
         </>
       ) : null}

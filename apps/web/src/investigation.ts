@@ -1,9 +1,23 @@
 import { Schema } from "effect";
 
 const Report = Schema.Struct({
+  gather: Schema.optional(
+    Schema.Struct({
+      found: Schema.Number,
+      supplied: Schema.Array(
+        Schema.Struct({
+          id: Schema.String,
+          provider: Schema.String,
+          title: Schema.String,
+          observed_at: Schema.String,
+          reason: Schema.String,
+        }),
+      ),
+    }),
+  ),
   recall: Schema.optional(
     Schema.Struct({
-      mode: Schema.Literals(["local", "sprites", "pinecone", "fallback"]),
+      mode: Schema.Literals(["local", "sprites", "pinecone", "fallback", "unavailable"]),
       sources: Schema.Array(
         Schema.Struct({ id: Schema.String, title: Schema.String, commit: Schema.String }),
       ),
@@ -18,7 +32,16 @@ const Report = Schema.Struct({
   confidence: Schema.Literals(["low", "medium", "high"]),
   steps: Schema.Array(Schema.String),
   fix: Schema.String,
-  references: Schema.Array(Schema.Struct({ path: Schema.String, line: Schema.Number })),
+  signal_citations: Schema.optional(
+    Schema.Array(Schema.Struct({ observation: Schema.Number, id: Schema.String })),
+  ),
+  references: Schema.Array(
+    Schema.Struct({
+      observation: Schema.optional(Schema.Number),
+      path: Schema.String,
+      line: Schema.Number,
+    }),
+  ),
 });
 export const InvestigationView = Schema.Struct({
   available: Schema.Boolean,
@@ -37,6 +60,8 @@ export const InvestigationView = Schema.Struct({
   head: Schema.String,
   settings: Schema.Struct({
     enabled: Schema.Boolean,
+    mcp_seconds: Schema.optional(Schema.Number),
+    gather: Schema.optional(Schema.Boolean),
     exa_gateway: Schema.String,
     exa_query: Schema.String,
     watch: Schema.Literals(["", "critical", "error"]),
@@ -52,6 +77,13 @@ export const InvestigationView = Schema.Struct({
       id: Schema.String,
       automatic: Schema.Boolean,
       created_at: Schema.String,
+      timeline: Schema.optional(
+        Schema.Array(
+          Schema.Struct({ at: Schema.String, stage: Schema.String, detail: Schema.String }),
+        ),
+      ),
+      started_at: Schema.optional(Schema.NullOr(Schema.String)),
+      finished_at: Schema.optional(Schema.NullOr(Schema.String)),
       model: Schema.String,
       commit_sha: Schema.String,
       memory_sha: Schema.String,
@@ -115,6 +147,8 @@ export function runState(view: View) {
 }
 export function settingsInput(form: FormData) {
   return {
+    mcp_seconds: Number(form.get("mcp_seconds") ?? 0),
+    gather: form.has("gather"),
     enabled: form.has("enabled"),
     exa_gateway: String(form.get("exa_gateway") ?? "")
       .trim()

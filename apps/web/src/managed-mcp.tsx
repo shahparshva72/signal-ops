@@ -21,6 +21,8 @@ const View = Schema.Struct({
   enabled: Schema.Boolean,
   profiles: Schema.Array(Schema.String),
   binding: Schema.Struct({
+    evidence_service: Schema.optional(Schema.String),
+    evidence_environment: Schema.optional(Schema.String),
     profile: Schema.String,
     tool: Schema.String,
     tools: Schema.Array(Schema.String),
@@ -169,6 +171,12 @@ function Panel({ path, onIngest }: { path: string; onIngest: () => void }) {
               <div className="rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
                 <span className="font-medium text-foreground">{binding.profile}</span> ·{" "}
                 {binding.tool || "No tool selected"} ·{" "}
+                {binding.evidence_service ? (
+                  <>
+                    Investigation lookup · {binding.evidence_service} /{" "}
+                    {binding.evidence_environment} ·{" "}
+                  </>
+                ) : null}
                 {binding.next ? "Next run " + formatTime(binding.next) : "Manual only"}
               </div>
             ) : null}
@@ -196,6 +204,8 @@ function Panel({ path, onIngest }: { path: string; onIngest: () => void }) {
                       update({
                         action: "save",
                         approved: form.has("approved"),
+                        evidence_service: String(form.get("evidence_service") ?? "").trim(),
+                        evidence_environment: String(form.get("evidence_environment") ?? "").trim(),
                         tool: form.get("tool"),
                         minutes: Number(form.get("minutes")),
                         items: form.get("items"),
@@ -255,6 +265,30 @@ function Panel({ path, onIngest }: { path: string; onIngest: () => void }) {
                       ))}
                     </NativeSelect>
                   </label>
+                  {binding.profile.startsWith("workspace:") ? (
+                    <fieldset className="grid gap-3 rounded-md border bg-muted/20 p-3">
+                      <legend className="px-1 text-xs font-semibold">
+                        Investigation access · optional
+                      </legend>
+                      <p className={formHint}>
+                        Enter both values to authorize your investigations to use this tool. Map
+                        service, environment and timestamp. Use a read-only credential and a tool
+                        declaring readOnlyHint. Leave both blank to revoke access on save.
+                      </p>
+                      <label className={fieldLabel}>
+                        Exact service
+                        <Input name="evidence_service" maxLength={128} pattern="[A-Za-z0-9_.-]+" />
+                      </label>
+                      <label className={fieldLabel}>
+                        Exact environment
+                        <Input
+                          name="evidence_environment"
+                          maxLength={128}
+                          pattern="[A-Za-z0-9_.-]+"
+                        />
+                      </label>
+                    </fieldset>
+                  ) : null}
                   <label className={checkboxLabel}>
                     <Checkbox required name="approved" className="mt-0.5" /> I reviewed the selected
                     tool and approve read-only execution with these arguments.

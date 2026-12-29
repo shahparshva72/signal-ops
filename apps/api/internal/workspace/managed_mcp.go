@@ -61,11 +61,13 @@ type mcpSettings struct {
 }
 
 type mcpRequest struct {
-	Approved bool   `json:"approved"`
-	Action   string `json:"action"`
-	Profile  string `json:"profile"`
-	Tool     string `json:"tool"`
-	Minutes  int    `json:"minutes"`
+	EvidenceService     string `json:"evidence_service"`
+	EvidenceEnvironment string `json:"evidence_environment"`
+	Approved            bool   `json:"approved"`
+	Action              string `json:"action"`
+	Profile             string `json:"profile"`
+	Tool                string `json:"tool"`
+	Minutes             int    `json:"minutes"`
 	mcpSettings
 }
 
@@ -88,6 +90,7 @@ func (h *Handler) managedMCP(w http.ResponseWriter, r *http.Request) {
 		var view json.RawMessage
 		err := h.service.store.db.QueryRow(ctx, `SELECT jsonb_build_object(
  'profile', coalesce(b.profile,''),'tools',coalesce(b.tools,'[]'),'tool',coalesce(b.tool,''),
+ 'evidence_service',coalesce(b.evidence_service,''),'evidence_environment',coalesce(b.evidence_environment,''),
  'minutes',coalesce(b.interval_minutes,0),'next',b.next_run,
  'runs',coalesce((SELECT jsonb_agg(q ORDER BY q.created_at DESC) FROM
  (SELECT id,action,status,created_at,records,failure FROM mcp_runs WHERE workspace_id=$1 AND source_id=$2 ORDER BY created_at DESC LIMIT 10) q),'[]'))
@@ -129,7 +132,7 @@ func (h *Handler) managedMCP(w http.ResponseWriter, r *http.Request) {
 		if err := h.changeMCP(ctx, tx, m, id, input); err != nil {
 			return err
 		}
-		return auditEvent(ctx, tx, m.WorkspaceID, m.UserID, "mcp_"+input.Action, map[string]any{"source_id": id})
+		return auditEvent(ctx, tx, m.WorkspaceID, m.UserID, "mcp_"+input.Action, map[string]any{"source_id": id, "evidence_enabled": input.Action == "save" && input.EvidenceService != ""})
 	})
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
@@ -195,7 +198,7 @@ func (h *Handler) changeMCP(ctx context.Context, tx pgx.Tx, m membership, id str
 		raw, _ := json.Marshal(mcpSettings{Token: input.Token, Connection: input.Connection})
 		_, err = tx.Exec(ctx, `INSERT INTO mcp_bindings(workspace_id,source_id,manager_id,profile,profile_hash,settings)
  VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(source_id) DO UPDATE SET manager_id=$3,profile=$4,profile_hash=$5,settings=$6,
- tools='[]',tool='',interval_minutes=0,next_run=NULL`, ws, id, m.UserID, input.Profile, p.hash(), cipher.Seal(nil, nil, raw, aad))
+ tools='[]',tool='',evidence_service='',evidence_environment='',interval_minutes=0,next_run=NULL`, ws, id, m.UserID, input.Profile, p.hash(), cipher.Seal(nil, nil, raw, aad))
 		if err != nil {
 			return err
 		}
@@ -218,6 +221,8 @@ func (h *Handler) changeMCP(ctx context.Context, tx pgx.Tx, m membership, id str
 				return errConfig
 			}
 			_, err = tx.Exec(ctx, `UPDATE mcp_bindings SET manager_id=$3,interval_minutes=$4,
+ evidence_service=CASE WHEN manager_id=$3 THEN evidence_service ELSE '' END,
+ evidence_environment=CASE WHEN manager_id=$3 THEN evidence_environment ELSE '' END,
             next_run=CASE WHEN $4::int>0 THEN now()+$4::int*interval '1 minute' END WHERE workspace_id=$1 AND source_id=$2`, ws, id, m.UserID, input.Minutes)
 			return err
 		case "save":
@@ -233,11 +238,16 @@ func (h *Handler) changeMCP(ctx context.Context, tx pgx.Tx, m membership, id str
 					return errConfig
 				}
 			}
+			if input.EvidenceService != "" || input.EvidenceEnvironment != "" {
+				if !input.Approved || old.Connection == nil || !validTool.MatchString(input.EvidenceService) || !validTool.MatchString(input.EvidenceEnvironment) || input.Fields["service"] == "" || input.Fields["environment"] == "" || input.Fields["timestamp"] == "" {
+					return errConfig
+				}
+			}
 			input.Connection = old.Connection
 			input.Token = old.Token
 			raw, _ = json.Marshal(input.mcpSettings)
-			_, err = tx.Exec(ctx, `UPDATE mcp_bindings SET manager_id=$3,settings=$4,tool=$5,interval_minutes=$6,
- next_run=CASE WHEN $6::int>0 THEN now()+$6::int*interval '1 minute' END WHERE workspace_id=$1 AND source_id=$2`, ws, id, m.UserID, cipher.Seal(nil, nil, raw, aad), input.Tool, input.Minutes)
+			_, err = tx.Exec(ctx, `UPDATE mcp_bindings SET manager_id=$3,settings=$4,tool=$5,interval_minutes=$6,evidence_service=$7,evidence_environment=$8,
+ next_run=CASE WHEN $6::int>0 THEN now()+$6::int*interval '1 minute' END WHERE workspace_id=$1 AND source_id=$2`, ws, id, m.UserID, cipher.Seal(nil, nil, raw, aad), input.Tool, input.Minutes, input.EvidenceService, input.EvidenceEnvironment)
 			return err
 		case "run":
 			if tool == "" || (old.Connection == nil && !slices.Contains(p.Tools, tool)) {

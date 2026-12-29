@@ -244,6 +244,18 @@ with sync_playwright() as p:
             == "https://second.example.org/mcp"
         )
         assert panel.locator("[name=token]").input_value() == "dummy2"
+        assert len(posts) == 3
+        reject = False
+        page.get_by_text("Select tool and replace settings", exact=True).click()
+        page.select_option("[name=tool]", "alerts")
+        page.fill("[name=evidence_service]", "checkout")
+        page.fill("[name=evidence_environment]", "demo")
+        page.fill("[name=fields]", '{"id":"id","title":"title","service":"service","environment":"environment","timestamp":"timestamp"}')
+        page.check("[name=approved]")
+        page.get_by_text("Save monitoring settings", exact=True).click()
+        page.get_by_text("Run now", exact=True).wait_for()
+        assert posts[-1]["evidence_service"] == "checkout"
+        assert posts[-1]["evidence_environment"] == "demo"
         view["enabled"] = False
         view["binding"].update(tool="alerts", next="2026-12-30T00:00:00Z")
         page.get_by_text("Refresh runs", exact=True).click()
@@ -251,7 +263,7 @@ with sync_playwright() as p:
         assert page.get_by_text("Run now", exact=True).is_disabled()
         assert page.get_by_text("Update schedule", exact=True).is_disabled()
         assert page.get_by_text("Pause future runs", exact=True).is_enabled()
-        assert len(posts) == 3
+        assert len(posts) == 4
         print(
             "Rejected create and replacement kept both drafts. Successful create reset the form."
         )
@@ -301,11 +313,15 @@ with sync_playwright() as p:
         assert not investigation["settings"]["enabled"]
         assert not page.get_by_text("Always on").count()
         page.check("[name=enabled]")
+        page.check("[name=gather]")
+        page.fill("[name=mcp_seconds]", "15")
         page.select_option("[name=watch]", "error")
         page.select_option("[name=model]", "sonnet")
         page.get_by_text("Save investigation settings").click()
         page.get_by_text("Always on · sonnet").wait_for()
         assert investigation["settings"]["watch"] == "error"
+        assert investigation["settings"]["gather"]
+        assert investigation["settings"]["mcp_seconds"] == 15
         # Exa is off until both fields are saved. A refused save says why and keeps the input.
         page.get_by_text("Investigation settings", exact=True).click()
         gateway = page.locator("[name=exa_gateway]")
@@ -336,17 +352,28 @@ with sync_playwright() as p:
         assert investigation["settings"]["model"] == "sonnet"
         investigation["history"][0].update(
             status="completed",
+            timeline=[dict(stage="Read-only MCP", detail="alerts · completed", at="2026-12-28T12:00:01Z")],
             report=dict(
+                gather=dict(found=1,supplied=[dict(id="s",provider="grafana",observed_at="2026-12-28T12:00:00Z",title="Pool capacity exhausted",reason="Same trace")]),
+                recall=dict(mode="unavailable", sources=[]),
                 hypothesis="Database timeout",
                 confidence="low",
                 steps=["Start checkout"],
                 fix="Check connection pool",
                 evidence=["Three deliveries"],
-                references=[dict(path="main.go", line=2)],
+                references=[dict(path="main.go", line=2, observation=1)],
+                signal_citations=[dict(observation=1, id="s")],
             ),
         )
         page.get_by_text("Refresh history").click()
         page.get_by_text("Database timeout",exact=True).wait_for()
+        page.get_by_text("Incident memory · Lookup unavailable", exact=True).wait_for()
+        page.get_by_text("Pool capacity exhausted",exact=True).wait_for()
+        fact = page.get_by_role("listitem").filter(has_text="Three deliveries").first
+        fact.get_by_text("main.go:2").wait_for()
+        fact.get_by_text("grafana", exact=True).wait_for()
+        page.get_by_text("Investigation timeline",exact=True).wait_for()
+        page.get_by_text("Read-only MCP",exact=True).wait_for()
         # A report shows its search outcome: links, none found, or a failed search.
         assert not page.get_by_text("Exa · external background").count()
         long_url = "https://docs.example.org/" + "a" * 200
@@ -385,6 +412,15 @@ with sync_playwright() as p:
         page.get_by_label("Existing publications").get_by_role("link").wait_for()
         assert page.input_value("[name=title]") == "Reviewed checkout failure"
         print("Investigation, always-on settings, draft edits, approval and mocked publication passed.")
+        investigation["history"].insert(0, dict(
+            investigation["history"][0], id="retry", status="failed", failure="timeout", report=None,
+        ))
+        page.get_by_text("Refresh history").click()
+        page.get_by_text("Time limit reached.", exact=False).wait_for()
+        page.get_by_role("button", name="Open last completed report").click()
+        page.get_by_text("Database timeout", exact=True).wait_for()
+        assert investigation["used"] == 1 and len(investigation["history"]) == 2
+        print("Observation citations and no-cost recovery passed.")
         page.goto("http://test.local/#incidents")
         page.get_by_text("Correlation settings", exact=True).click()
         page.fill("[name=threshold]", "90")

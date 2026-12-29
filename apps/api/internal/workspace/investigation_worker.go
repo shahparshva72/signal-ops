@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -94,6 +95,25 @@ func (h *Handler) runInvestigation(parent context.Context, j investigationJob) (
 	}()
 	db := h.service.store.db
 	var in incident
+	// Store only server-generated summaries, never provider payloads or credentials.
+	record := func(stage, detail string) error {
+		return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+			if err := j.authorize(ctx, tx); err != nil {
+				return err
+			}
+			tag, err := tx.Exec(ctx, `UPDATE investigations i SET timeline=timeline||jsonb_build_array(jsonb_build_object(
+ 'at',clock_timestamp(),'stage',$3::text,'detail',$4::text))
+ FROM workspace_repositories r WHERE i.workspace_id=$1 AND i.id=$2 AND i.status='running'
+ AND r.workspace_id=i.workspace_id AND r.github_repository_id=$5 AND r.investigation_settings=i.settings`, j.workspace, j.id, stage, detail, j.repo)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() != 1 {
+				return pgx.ErrNoRows
+			}
+			return auditEvent(ctx, tx, j.workspace, j.user, "investigation_step", map[string]any{"id": j.id, "stage": stage})
+		})
+	}
 	err = pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error { return j.load(ctx, tx, &in) })
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "settings_changed"
@@ -109,6 +129,9 @@ func (h *Handler) runInvestigation(parent context.Context, j investigationJob) (
 	if err != nil {
 		return "snapshot_failed"
 	}
+	if err := record("Repository snapshot", j.sha[:8]); err != nil {
+		return "settings_changed"
+	}
 	var mode string
 	var candidates []pastIncident
 	var encrypted []byte
@@ -117,11 +140,46 @@ func (h *Handler) runInvestigation(parent context.Context, j investigationJob) (
 			return err
 		}
 		var err error
+		if p.Gather {
+			in.Matches, err = j.gather(ctx, tx)
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return "access_revoked"
+	}
+	// Memory is optional context: a failed lookup skips it, lost access still stops the run.
+	// A separate transaction keeps a failed query from discarding the gathered signals.
+	authorized := false
+	err = pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		if err := j.authorize(ctx, tx); err != nil {
+			return err
+		}
+		authorized = true
+		var err error
 		mode, encrypted, candidates, err = j.recall(ctx, tx)
 		return err
 	})
 	if err != nil {
-		return "access_revoked"
+		if !authorized {
+			return "access_revoked"
+		}
+		mode, encrypted, candidates = "unavailable", nil, nil
+	}
+	if p.Gather {
+		if err := record("Stored signals", fmt.Sprintf("%d matches", len(in.Matches))); err != nil {
+			return "settings_changed"
+		}
+	}
+	if p.MCPSeconds > 0 {
+		live, outcome := h.liveLookup(ctx, j, p.MCPSeconds)
+		if err := record("Read-only MCP", fmt.Sprintf("%s · %d matches", outcome, len(live))); err != nil {
+			return "settings_changed"
+		}
+		in.Matches = append(in.Matches, live...)
 	}
 	in.Past = localRecall(in.Title, candidates)
 	if (mode == "pinecone" || mode == "sprites") && len(candidates) > 0 {
@@ -147,19 +205,44 @@ func (h *Handler) runInvestigation(parent context.Context, j investigationJob) (
 			}
 		}
 	}
+	if mode != "off" {
+		if err := record("Incident memory", fmt.Sprintf("%s · %d selected", mode, len(in.Past))); err != nil {
+			return "settings_changed"
+		}
+	}
 	var results []exaResult
 	if p.ExaGateway != "" {
 		results = h.searchExa(ctx, j.analysisJob, p)
 		in.External = results
+		if err := record("Exa", fmt.Sprintf("%d results", len(results))); err != nil {
+			return "settings_changed"
+		}
 	}
-	report, reason := h.diagnose(ctx, p, &in, archive)
+	found := len(in.Matches)
+	if err := record("Diagnosis started", p.Model); err != nil {
+		return "settings_changed"
+	}
+	output, reason := h.generateDiagnosis(ctx, p, &in, archive)
 	if reason != "" {
 		return reason
 	}
-	if mode != "off" || p.ExaGateway != "" {
+	report, err := decodeDiagnosis(output, in.Files, in.Matches...)
+	if err != nil {
+		if problem, ok := err.(reportProblem); ok {
+			if err := record("Report validation", problem.Error()); err != nil {
+				return "settings_changed"
+			}
+		}
+		return "invalid_report"
+	}
+	if p.Gather || p.MCPSeconds > 0 || mode != "off" || p.ExaGateway != "" {
 		var fields map[string]json.RawMessage
 		if json.Unmarshal(report, &fields) != nil {
 			return "invalid_report"
+		}
+
+		if p.Gather || p.MCPSeconds > 0 {
+			fields["gather"], _ = json.Marshal(map[string]any{"found": found, "supplied": append([]signalEvidence{}, in.Matches...)})
 		}
 		if mode != "off" {
 			sources := []pastIncident{}

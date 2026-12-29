@@ -281,3 +281,26 @@ func TestLiveMCPConnectors(t *testing.T) {
 		})
 	}
 }
+
+func TestLiveReadOnlyBridge(t *testing.T) {
+	if os.Getenv("SIGNALOPS_LIVE_MCP") != "1" || !mcpEnabled() {
+		t.Skip("requires SIGNALOPS_LIVE_MCP=1 and SPRITES_TOKEN")
+	}
+	p := mcpProfile{Command: "python", Args: []string{"-c", `from mcp.server.fastmcp import FastMCP
+from mcp.types import ToolAnnotations
+app=FastMCP("fixture")
+@app.tool(annotations=ToolAnnotations(readOnlyHint=True,destructiveHint=False))
+def inspect_queue()->dict:
+ return {"id":"one","title":"Queue saturated"}
+app.run(transport="stdio")`}, Domains: []string{"pypi.org", "files.pythonhosted.org"}}
+	b := buildMCPProgram(p, mcpSettings{Fields: map[string]string{"id": "id", "title": "title"}, Arguments: map[string]any{}}, "inspect_queue", false, true)
+	ctx, c := context.WithTimeout(context.Background(), 60*time.Second)
+	defer c()
+	out, err := (spriteProvider{}).Execute(ctx, b, p.Domains...)
+	_, tail, ok := bytes.Cut(out, []byte("MCP_RESULT:"))
+	value, _, end := bytes.Cut(tail, []byte(":END"))
+	data, dec := base64.StdEncoding.DecodeString(string(value))
+	if err != nil || !ok || !end || dec != nil || !bytes.Contains(data, []byte("Queue saturated")) {
+		t.Fatal("bridge failed", err, ok, end)
+	}
+}

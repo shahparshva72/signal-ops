@@ -39,7 +39,7 @@ func run() error {
 		ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		defer cancel()
 		var version int
-		return pool.QueryRow(ctx, "SELECT version FROM schema_migrations WHERE version >= 10 AND NOT dirty").Scan(&version)
+		return pool.QueryRow(ctx, "SELECT version FROM schema_migrations WHERE version >= 15 AND NOT dirty").Scan(&version)
 	}
 	addr := os.Getenv("HTTP_ADDR")
 	if addr == "" {
@@ -48,6 +48,9 @@ func run() error {
 	config, err := auth.LoadConfig()
 	if err != nil {
 		return err
+	}
+	if os.Getenv("FLY_APP_NAME") != "" && (!config.Secure || config.ClientID == "" || config.OpenRegistration || len(config.AllowedIDs) == 0) {
+		return errors.New("Fly pilot requires HTTPS and an explicit GitHub allowlist")
 	}
 	if _, err := workspace.AnalysisModel(); err != nil {
 		return err
@@ -74,7 +77,11 @@ func run() error {
 			}
 		}
 	}()
-	server := &http.Server{Addr: addr, Handler: httpapi.Router(check, authentication, workspaces), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 35 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 1 << 20}
+	handler := httpapi.Router(check, authentication, workspaces)
+	if dir := os.Getenv("WEB_DIST"); dir != "" {
+		handler = httpapi.WithWeb(handler, dir)
+	}
+	server := &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 35 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 1 << 20}
 	failed := make(chan error, 1)
 	go func() {
 		slog.Info("API listening", "address", addr)
