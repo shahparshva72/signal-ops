@@ -14,6 +14,7 @@ import (
 )
 
 type investigationSettings struct {
+	MCPSeconds   int    `json:"mcp_seconds"`
 	Gather       bool   `json:"gather"`
 	ExaGateway   string `json:"exa_gateway"`
 	ExaQuery     string `json:"exa_query"`
@@ -28,7 +29,7 @@ type investigationSettings struct {
 }
 
 func (p investigationSettings) valid() bool {
-	return p.validExa() && (p.Watch == "" || p.Enabled && (p.Watch == "critical" || p.Watch == "error")) && (p.Model == "haiku" || p.Model == "sonnet" || p.Model == "opus") && p.Timeout >= 30 && p.Timeout <= 600 && p.Context >= 16 && p.Context <= 128 && p.Daily >= 1 && p.Daily <= 100 && len(p.Instructions) <= 4000 && len(p.Product) <= 4000
+	return (p.MCPSeconds == 0 || (p.MCPSeconds >= 5 && p.MCPSeconds <= 60 && p.MCPSeconds <= p.Timeout/2)) && p.validExa() && (p.Watch == "" || p.Enabled && (p.Watch == "critical" || p.Watch == "error")) && (p.Model == "haiku" || p.Model == "sonnet" || p.Model == "opus") && p.Timeout >= 30 && p.Timeout <= 600 && p.Context >= 16 && p.Context <= 128 && p.Daily >= 1 && p.Daily <= 100 && len(p.Instructions) <= 4000 && len(p.Product) <= 4000
 }
 
 func (j analysisJob) investigationKey() []byte {
@@ -144,7 +145,7 @@ func (h *Handler) investigations(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 			result = map[string]string{"id": id}
-			return auditEvent(ctx, tx, j.workspace, j.user, "investigation_settings_updated", map[string]any{"repository_id": j.repo, "daily": input.Daily, "watch": input.Watch, "gather": input.Gather})
+			return auditEvent(ctx, tx, j.workspace, j.user, "investigation_settings_updated", map[string]any{"repository_id": j.repo, "daily": input.Daily, "watch": input.Watch, "gather": input.Gather, "mcp_seconds": input.MCPSeconds})
 		}
 		p, err := h.settingsFor(j, raw)
 		if err != nil {
@@ -171,7 +172,7 @@ func (h *Handler) investigations(w http.ResponseWriter, r *http.Request) {
 		}
 		var history json.RawMessage
 		err = tx.QueryRow(ctx, `SELECT coalesce(jsonb_agg(t ORDER BY created_at DESC),'[]') FROM (
- SELECT i.id,i.status,i.failure,i.model,i.commit_sha,a.commit_sha AS memory_sha,i.created_at,i.report,i.automatic
+ SELECT i.id,i.status,i.failure,i.model,i.commit_sha,a.commit_sha AS memory_sha,i.created_at,i.timeline,i.started_at,i.finished_at,i.report,i.automatic
  FROM investigations i JOIN repository_analyses a ON a.workspace_id=i.workspace_id AND a.id=i.analysis_id
  WHERE i.workspace_id=$1 AND (($6::text='' AND i.signal_id=$2 AND i.incident_id IS NULL) OR i.incident_id=nullif($6,'')::uuid) AND i.requested_by=$3 AND a.github_repository_id=$4 AND a.installation_id=$5
  ORDER BY i.created_at DESC LIMIT 10) t`, j.workspace, id, j.user, j.repo, j.installation, group).Scan(&history)

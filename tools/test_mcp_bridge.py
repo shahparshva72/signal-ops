@@ -88,7 +88,17 @@ class BridgeTest(unittest.TestCase):
             path.write_text("""
 import os
 from mcp.server.fastmcp import FastMCP
+from mcp.types import ToolAnnotations
 server = FastMCP("fixture")
+
+@server.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False))
+def recent() -> dict:
+    return {"id": "recent", "title": "Queue saturated"}
+
+@server.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=True))
+def contradictory() -> dict:
+    raise AssertionError("must never execute")
+
 
 @server.tool()
 def alerts() -> dict:
@@ -101,9 +111,25 @@ server.run(transport="stdio")
                 cfg = {"command": sys.executable, "args": [str(path)], "tool": "alerts"}
                 if "PYTHONPATH" in os.environ:
                     cfg["pass_env"] = ["PYTHONPATH"]
-                self.assertEqual(asyncio.run(collect(cfg, discover=True)), ["alerts"])
+                self.assertCountEqual(asyncio.run(collect(cfg, discover=True)), ["recent","contradictory","alerts"])
                 self.assertEqual(
                     asyncio.run(collect(cfg)), [{"id": "test", "title": "CPU spike"}]
+                )
+
+
+                cfg["require_read_only"] = True
+                for tool in ("alerts", "contradictory", "not_found"):
+                    with self.assertRaises((ValueError, ExceptionGroup)) as failure:
+                        asyncio.run(collect(dict(cfg, tool=tool)))
+                    error = failure.exception
+                    while isinstance(error, ExceptionGroup):
+                        self.assertEqual(len(error.exceptions), 1)
+                        error = error.exceptions[0]
+                    self.assertIsInstance(error, ValueError)
+                    self.assertIn("read-only", str(error))
+                self.assertEqual(
+                    asyncio.run(collect(dict(cfg, tool="recent"))),
+                    [{"id":"recent","title":"Queue saturated"}],
                 )
 
 

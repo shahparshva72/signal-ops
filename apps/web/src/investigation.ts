@@ -51,6 +51,7 @@ export const InvestigationView = Schema.Struct({
   head: Schema.String,
   settings: Schema.Struct({
     enabled: Schema.Boolean,
+    mcp_seconds: Schema.optional(Schema.Number),
     gather: Schema.optional(Schema.Boolean),
     exa_gateway: Schema.String,
     exa_query: Schema.String,
@@ -67,6 +68,13 @@ export const InvestigationView = Schema.Struct({
       id: Schema.String,
       automatic: Schema.Boolean,
       created_at: Schema.String,
+      timeline: Schema.optional(
+        Schema.Array(
+          Schema.Struct({ at: Schema.String, stage: Schema.String, detail: Schema.String }),
+        ),
+      ),
+      started_at: Schema.optional(Schema.NullOr(Schema.String)),
+      finished_at: Schema.optional(Schema.NullOr(Schema.String)),
       model: Schema.String,
       commit_sha: Schema.String,
       memory_sha: Schema.String,
@@ -130,6 +138,7 @@ export function runState(view: View) {
 }
 export function settingsInput(form: FormData) {
   return {
+    mcp_seconds: Number(form.get("mcp_seconds") ?? 0),
     gather: form.has("gather"),
     enabled: form.has("enabled"),
     exa_gateway: String(form.get("exa_gateway") ?? "")

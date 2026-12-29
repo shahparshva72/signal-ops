@@ -36,6 +36,8 @@ export const describeAuditEvent = (event: AuditEvent) => {
     case "mcp_frequency":
     case "mcp_save":
       return `${actor} updated MCP monitoring`;
+    case "mcp_evidence":
+      return `${actor} requested read-only MCP evidence`;
     case "mcp_completed":
       return "MCP execution completed";
     case "source_added":
@@ -64,6 +66,8 @@ export const describeAuditEvent = (event: AuditEvent) => {
       return actor + " updated investigation settings";
     case "investigation_queued":
       return actor + " queued an AI investigation";
+    case "investigation_step":
+      return `${actor} advanced an investigation`;
     case "investigation_completed":
       return actor + " completed an AI investigation";
     case "signal_investigated":
