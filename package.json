@@ -3,6 +3,7 @@
   "private": true,
   "scripts": {
     "prepare": "git config core.hooksPath .githooks || true",
+    "demo": "pnpm --filter @signal-ops/web build && uv run tools/rehearse.py",
     "dev": "pnpm --filter @signal-ops/web dev",
     "dev:api": "go run ./apps/api/cmd/server",
     "build": "pnpm --filter @signal-ops/web build && go build ./apps/api/cmd/server ./apps/api/cmd/migrate",
