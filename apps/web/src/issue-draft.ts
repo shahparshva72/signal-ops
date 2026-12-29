@@ -22,7 +22,10 @@ export function issueDraft(run: View["history"][number], repo: string) {
   if (!r) return null;
   const lines = [
     "## Observations",
-    ...r.evidence.map((s) => "- " + line(s)),
+    ...r.evidence.map(
+      (s, i) =>
+        (r.references.some((ref) => ref.observation !== undefined) ? i + 1 + ". " : "- ") + line(s),
+    ),
     "",
     "## Hypothesis (" + r.confidence + " confidence)",
     inert(r.hypothesis),
@@ -39,7 +42,8 @@ export function issueDraft(run: View["history"][number], repo: string) {
     repo + " @ " + run.commit_sha,
     ...r.references.map(
       (ref) =>
-        "- https://github.com/" +
+        (ref.observation ? "- Observation " + ref.observation + " · " : "- ") +
+        "https://github.com/" +
         repo +
         "/blob/" +
         run.commit_sha +

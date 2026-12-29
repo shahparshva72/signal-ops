@@ -360,12 +360,16 @@ with sync_playwright() as p:
                 steps=["Start checkout"],
                 fix="Check connection pool",
                 evidence=["Three deliveries"],
-                references=[dict(path="main.go", line=2)],
+                references=[dict(path="main.go", line=2, observation=1)],
+                signal_citations=[dict(observation=1, id="s")],
             ),
         )
         page.get_by_text("Refresh history").click()
         page.get_by_text("Database timeout",exact=True).wait_for()
         page.get_by_text("Pool capacity exhausted",exact=True).wait_for()
+        fact = page.get_by_role("listitem").filter(has_text="Three deliveries").first
+        fact.get_by_text("main.go:2").wait_for()
+        fact.get_by_text("grafana", exact=True).wait_for()
         page.get_by_text("Investigation timeline",exact=True).wait_for()
         page.get_by_text("Read-only MCP",exact=True).wait_for()
         # A report shows its search outcome: links, none found, or a failed search.
@@ -406,6 +410,15 @@ with sync_playwright() as p:
         page.get_by_label("Existing publications").get_by_role("link").wait_for()
         assert page.input_value("[name=title]") == "Reviewed checkout failure"
         print("Investigation, always-on settings, draft edits, approval and mocked publication passed.")
+        investigation["history"].insert(0, dict(
+            investigation["history"][0], id="retry", status="failed", failure="timeout", report=None,
+        ))
+        page.get_by_text("Refresh history").click()
+        page.get_by_text("Time limit reached.", exact=False).wait_for()
+        page.get_by_role("button", name="Open last completed report").click()
+        page.get_by_text("Database timeout", exact=True).wait_for()
+        assert investigation["used"] == 1 and len(investigation["history"]) == 2
+        print("Observation citations and no-cost recovery passed.")
         page.goto("http://test.local/#incidents")
         page.get_by_text("Correlation settings", exact=True).click()
         page.fill("[name=threshold]", "90")

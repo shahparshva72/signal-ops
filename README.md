@@ -664,6 +664,13 @@ The report shows which matches fit after current evidence and code. Claude recei
 
 Wait for the minute scheduler and open the critical incident’s investigation. Look for **Automatic**, then **Evidence from other sources** and **Same service and release**. Compare the diagnosis with the pinned source lines before reviewing the draft. Leave publication unchecked. These synthetic events demonstrate matching, not an actual outage.
 
+### Two-minute investigation demo
+
+1. **Start with the symptom.** Open an incident in the demo repository. Show the service, environment and observed time. Use a recent completed investigation for rehearsal. Each new run consumes workspace budget.
+2. **Explain the diagnosis.** Read the hypothesis and confidence, then pick one numbered observation. Follow its source link to the exact commit and line. A signal citation shows the provider, title and timestamp. The server validates that cited lines and signal IDs were supplied to the model. A valid citation alone cannot establish causality.
+3. **Show the limits.** Compare signals supplied with those cited. Open the timeline and explain skipped or failed lookups. Earlier reports can have report-level links only. If a run fails, use **Open last completed report** when available. Check its revision and date before relying on it. Retry only after addressing the failure and checking the daily allowance.
+4. **Hand off safely.** Explain how to test the hypothesis. Open the issue draft and check the numbered links. Review model text for private details. Stop before publication during rehearsals.
+
 ### Read-only MCP evidence and investigation timeline
 
 Apply migration 15. Both the repository and the managed connection must opt in. Existing connections and legacy profiles stay off.

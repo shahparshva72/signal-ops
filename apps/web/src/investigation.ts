@@ -32,7 +32,16 @@ const Report = Schema.Struct({
   confidence: Schema.Literals(["low", "medium", "high"]),
   steps: Schema.Array(Schema.String),
   fix: Schema.String,
-  references: Schema.Array(Schema.Struct({ path: Schema.String, line: Schema.Number })),
+  signal_citations: Schema.optional(
+    Schema.Array(Schema.Struct({ observation: Schema.Number, id: Schema.String })),
+  ),
+  references: Schema.Array(
+    Schema.Struct({
+      observation: Schema.optional(Schema.Number),
+      path: Schema.String,
+      line: Schema.Number,
+    }),
+  ),
 });
 export const InvestigationView = Schema.Struct({
   available: Schema.Boolean,

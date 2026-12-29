@@ -1,5 +1,5 @@
 import { IssueEditor } from "./issue-editor.tsx";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { investigationsFor, investigateFor } from "./atoms.ts";
 import {
@@ -15,6 +15,26 @@ import { field, formatTime, muted, ProblemNote } from "./ui.tsx";
 
 function Report({ run, repo, head }: { run: View["history"][number]; repo: string; head: string }) {
   const report = run.report;
+  const sourceLink = (ref: NonNullable<typeof report>["references"][number]) => (
+    <a
+      className="underline"
+      target="_blank"
+      rel="noreferrer"
+      href={
+        "https://github.com/" +
+        repo +
+        "/blob/" +
+        run.commit_sha +
+        "/" +
+        ref.path.split("/").map(encodeURIComponent).join("/") +
+        "#L" +
+        ref.line
+      }
+    >
+      {ref.path}:{ref.line}
+    </a>
+  );
+  const unassigned = report?.references.filter((ref) => ref.observation === undefined) ?? [];
   return (
     <div className="space-y-3 break-words">
       <p className={muted}>
@@ -23,6 +43,62 @@ function Report({ run, repo, head }: { run: View["history"][number]; repo: strin
       {run.commit_sha !== run.memory_sha ? <p>Memory is from a different revision.</p> : null}
       {run.commit_sha !== head ? <p>The repository has changed since this run.</p> : null}
       {run.failure ? <p role="alert">{failures[run.failure] ?? "Investigation failed."}</p> : null}
+      {report && (
+        <>
+          <section className="space-y-2 rounded-md bg-emerald-950 p-4 text-white">
+            <h5 className="text-xs font-semibold uppercase tracking-widest text-emerald-200">
+              Hypothesis · {report.confidence} confidence
+            </h5>
+            <p className="text-lg leading-snug font-medium">{report.hypothesis}</p>
+            <p className="text-sm text-emerald-100">
+              Observations {report.evidence.length} · Code citations {report.references.length} ·
+              Signals supplied {report.gather?.supplied.length ?? 0}
+            </p>
+          </section>
+          <h5 className="font-semibold">Reported observations</h5>
+          <ol className="space-y-3">
+            {report.evidence.map((fact, i) => (
+              <li key={i} className="grid grid-cols-[auto_1fr] gap-3">
+                <span className="font-mono text-emerald-800">{String(i + 1).padStart(2, "0")}</span>
+                <div className="min-w-0">
+                  <p>{fact}</p>
+                  <ul className="text-sm text-emerald-900">
+                    {report.references
+                      .filter((ref) => ref.observation === i + 1)
+                      .map((ref, j) => (
+                        <li key={j}>{sourceLink(ref)}</li>
+                      ))}
+                    {report.signal_citations
+                      ?.filter((c) => c.observation === i + 1)
+                      .map((c, j) => {
+                        const item = report.gather?.supplied.find((m) => m.id === c.id);
+                        return item ? (
+                          <li key={j}>
+                            <strong>{item.provider}</strong> · {item.title} ·{" "}
+                            {formatTime(item.observed_at)}
+                          </li>
+                        ) : null;
+                      })}
+                  </ul>
+                </div>
+              </li>
+            ))}
+          </ol>
+          {unassigned.length > 0 && (
+            <>
+              <h5 className="font-semibold">Report sources</h5>
+              <ul>
+                {unassigned.map((ref, i) => (
+                  <li key={i}>{sourceLink(ref)}</li>
+                ))}
+              </ul>
+            </>
+          )}
+          {!report.references.length && (
+            <p className={muted}>No source lines cited. Check the pinned revision before acting.</p>
+          )}
+        </>
+      )}
       {run.timeline || run.started_at ? (
         <section className="space-y-2">
           <h5 className="font-semibold">Investigation timeline</h5>
@@ -122,41 +198,6 @@ function Report({ run, repo, head }: { run: View["history"][number]; repo: strin
               )}
             </section>
           ) : null}
-          <h5 className="font-semibold">Reported observations</h5>
-          <ul className="list-disc pl-5">
-            {report.evidence.map((fact, i) => (
-              <li key={i}>{fact}</li>
-            ))}
-          </ul>
-          <h5 className="font-semibold">Hypothesis · {report.confidence} confidence</h5>
-          <p>{report.hypothesis}</p>
-          {report.references.length ? (
-            <ul>
-              {report.references.map((ref, i) => (
-                <li key={i}>
-                  <a
-                    className="underline"
-                    target="_blank"
-                    rel="noreferrer"
-                    href={
-                      "https://github.com/" +
-                      repo +
-                      "/blob/" +
-                      run.commit_sha +
-                      "/" +
-                      ref.path.split("/").map(encodeURIComponent).join("/") +
-                      "#L" +
-                      ref.line
-                    }
-                  >
-                    {ref.path}:{ref.line}
-                  </a>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className={muted}>No source lines cited.</p>
-          )}
           <h5 className="font-semibold">Suggested reproduction steps · untested</h5>
           {report.steps.length ? (
             <ol className="list-decimal pl-5">
@@ -286,6 +327,11 @@ export function InvestigationPanel({ scope, repo }: { scope: string; repo: strin
   const result = useAtomValue(investigateFor(scope));
   const problem = resultProblem(view) ?? resultProblem(result);
   const data = view._tag === "Success" ? view.value : null;
+  const previous = useRef<HTMLDetailsElement>(null);
+  const fallback =
+    data?.history[0]?.status === "failed"
+      ? data.history.find((run) => run.status === "completed" && run.report)
+      : undefined;
   const state = data ? runState(data) : null;
   useEffect(() => {
     if (!state?.pending || view.waiting) return;
@@ -526,10 +572,33 @@ export function InvestigationPanel({ scope, repo }: { scope: string; repo: strin
             </span>
           </div>
           {state.reason ? <p role="status">{state.reason}</p> : null}
+          {fallback && (
+            <div className="space-y-2 border-l-2 border-amber-600 pl-3">
+              <p>
+                The latest run failed. Review the previous result before spending another workspace
+                run.
+              </p>
+              <button
+                type="button"
+                className="underline"
+                onClick={() => {
+                  const details = previous.current;
+                  if (details) {
+                    details.open = true;
+                    details.querySelector("summary")?.focus();
+                    details.scrollIntoView({ block: "start" });
+                  }
+                }}
+              >
+                Open last completed report · {fallback.commit_sha.slice(0, 8)}
+              </button>
+            </div>
+          )}
           {data.history.length ? <h4 className="font-semibold">Your recent runs</h4> : null}
           {data.history.map((run, i) => (
             <details
               key={run.id}
+              ref={run === fallback ? previous : undefined}
               open={i === 0}
               className="space-y-3 border-t border-emerald-950/20 pt-3"
             >
