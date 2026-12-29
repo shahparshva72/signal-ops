@@ -52,6 +52,7 @@ type issueTarget struct {
 	analysisJob
 	subject, name string
 	automation    []byte
+	linearAll     bool
 }
 
 // Check live repository access before taking any database locks.
@@ -156,7 +157,8 @@ func (h *Handler) sendIssue(ctx context.Context, j issueTarget, input issueReque
  JOIN signals e ON e.workspace_id=i.workspace_id AND e.id=i.signal_id AND e.incident_id=i.incident_id
  JOIN signal_sources s ON s.workspace_id=e.workspace_id AND s.id=e.source_id AND s.repository_id=r.github_repository_id
  WHERE r.workspace_id=$1 AND r.github_repository_id=$2 AND r.watch_user=$3 AND r.investigation_settings=$4
- AND i.id=$5 AND i.automatic AND s.kind='sentry' AND e.severity IN ('error','critical'))`, j.workspace, j.repo, j.user, j.automation, run).Scan(&allowed)
+ AND i.id=$5 AND i.automatic AND (s.kind='sentry' OR $6)
+ AND (e.severity='critical' OR (r.watch_level='error' AND e.severity='error')))`, j.workspace, j.repo, j.user, j.automation, run, j.linearAll).Scan(&allowed)
 			if err != nil {
 				return err
 			}

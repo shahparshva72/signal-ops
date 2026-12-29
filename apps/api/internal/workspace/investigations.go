@@ -14,6 +14,7 @@ import (
 )
 
 type investigationSettings struct {
+	LinearAll    bool   `json:"linear_all,omitempty"`
 	LinearTeam   string `json:"linear_team,omitempty"`
 	MCPSeconds   int    `json:"mcp_seconds"`
 	Gather       bool   `json:"gather"`
@@ -135,6 +136,7 @@ func (h *Handler) investigations(w http.ResponseWriter, r *http.Request) {
 			}
 			if input.LinearTeam == "" {
 				input.LinearKey = ""
+				input.LinearAll = false
 			}
 			body, err := json.Marshal(input)
 			if err != nil {

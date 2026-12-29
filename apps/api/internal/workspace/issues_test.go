@@ -115,11 +115,26 @@ func TestIssuePublication(t *testing.T) {
 	}
 }
 
-func TestAutomaticSentryLinear(t *testing.T) {
+func TestAutomaticLinearSources(t *testing.T) {
+	for _, tc := range []struct {
+		kind string
+		all  bool
+		want int32
+	}{
+		{"sentry", false, 1}, {"grafana", false, 0}, {"grafana", true, 1}, {"otlp", true, 1}, {"mcp", true, 1},
+	} {
+		t.Run(fmt.Sprintf("%s/all=%t", tc.kind, tc.all), func(t *testing.T) { testAutomaticLinear(t, tc.kind, tc.all, tc.want) })
+	}
+}
+
+func testAutomaticLinear(t *testing.T, kind string, all bool, want int32) {
 	h, worker, owner, ws, url := enabledInvestigation(t, 10)
 	ctx := context.Background()
 	db := worker.TestDatabase()
 	config := strings.Replace(settings, `"daily":2`, `"daily":2,"watch":"error","linear_key":"dummy-private","linear_team":"12345678-abcd-1234-5678-123456789012"`, 1)
+	if all {
+		config = strings.Replace(config, `"watch"`, `"linear_all":true,"watch"`, 1)
+	}
 	if r := owner.request("PUT", url, config); r.Code != 200 {
 		t.Fatal(r.Code)
 	}
@@ -129,7 +144,7 @@ func TestAutomaticSentryLinear(t *testing.T) {
 	for _, q := range []string{
 		`UPDATE workspace_members SET joined_at=now()-interval '2 hours' WHERE workspace_id=$1`,
 		`UPDATE workspace_repositories SET watch_since=now()-interval '1 hour' WHERE workspace_id=$1`,
-		`UPDATE signal_sources SET kind='sentry' WHERE workspace_id=$1`,
+		fmt.Sprintf(`UPDATE signal_sources SET kind='%s' WHERE workspace_id=$1`, kind),
 		`WITH i AS (INSERT INTO incidents(workspace_id) VALUES($1) RETURNING id) UPDATE signals SET incident_id=i.id,severity='error' FROM i WHERE workspace_id=$1`,
 	} {
 		if _, err := db.Exec(ctx, q, ws); err != nil {
@@ -160,7 +175,7 @@ func TestAutomaticSentryLinear(t *testing.T) {
 	if err := worker.ScanTestWatch(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if calls.Load() != 1 {
-		t.Fatal("expected one automatic publication", calls.Load())
+	if calls.Load() != want {
+		t.Fatal("publication count", calls.Load(), "want", want)
 	}
 }

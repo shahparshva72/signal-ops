@@ -5,11 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"path"
 	"strings"
 	"time"
 )
 
-func (h *Handler) publishSentryReport(parent context.Context, j investigationJob, team string, report []byte) {
+func (h *Handler) publishLinearReport(parent context.Context, j investigationJob, settings investigationSettings, report []byte) {
 	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
 	defer cancel()
 	var d diagnosis
@@ -27,29 +28,44 @@ func (h *Handler) publishSentryReport(parent context.Context, j investigationJob
 	if err != nil || json.Unmarshal(data, &config) != nil {
 		return
 	}
-	input := linearDraft(d, j.sha)
+	var provider string
+	err = h.service.store.db.QueryRow(ctx, `SELECT s.kind FROM investigations i
+ JOIN signals e ON e.workspace_id=i.workspace_id AND e.id=i.signal_id
+ JOIN signal_sources s ON s.workspace_id=e.workspace_id AND s.id=e.source_id
+ WHERE i.workspace_id=$1 AND i.id=$2 AND i.automatic AND s.repository_id=$3`, j.workspace, j.id, j.repo).Scan(&provider)
+	if err != nil || (provider != "sentry" && !settings.LinearAll) {
+		return
+	}
+	input := linearDraft(d, j.sha, provider)
 	input.Key = config.Key
-	input.Destination = team
+	input.Destination = settings.LinearTeam
 	if !input.valid() {
 		slog.Warn("invalid automatic Linear draft", "run", j.id)
 		return
 	}
-	target := issueTarget{analysisJob: j.analysisJob, automation: j.settings}
+	target := issueTarget{analysisJob: j.analysisJob, automation: j.settings, linearAll: settings.LinearAll}
 	if _, _, err = h.sendIssue(ctx, target, input); err != nil {
 		slog.Warn("automatic Linear publication skipped or failed", "run", j.id)
 	}
 }
 
-func linearDraft(d diagnosis, sha string) issueRequest {
+func linearDraft(d diagnosis, sha, provider string) issueRequest {
 	clean := func(v string) string {
 		return strings.NewReplacer("@", "＠", "<", "‹", ">", "›", "[", "［", "]", "］", "`", "ˋ", "\n", " ", "\r", " ").Replace(v)
 	}
-	title := []rune(clean(d.Hypothesis))
-	if len(title) > 110 {
-		title = title[:110]
+	title := d.Title
+	if title == "" {
+		title = "Investigate " + provider + " failure"
+		if len(d.References) > 0 {
+			file := path.Base(d.References[0].Path)
+			if len(file) <= 48 {
+				title += " in " + clean(file)
+			}
+		}
 	}
+
 	var b strings.Builder
-	fmt.Fprintf(&b, "## Sentry investigation (%s confidence)\n\n%s\n\n## Observations\n", clean(d.Confidence), clean(d.Hypothesis))
+	fmt.Fprintf(&b, "## %s investigation (%s confidence)\n\n%s\n\n## Observations\n", provider, clean(d.Confidence), clean(d.Hypothesis))
 	for _, v := range d.Evidence {
 		fmt.Fprintf(&b, "- %s\n", clean(v))
 	}
@@ -62,5 +78,5 @@ func linearDraft(d diagnosis, sha string) issueRequest {
 		fmt.Fprintf(&b, "%d. %s\n", i+1, clean(v))
 	}
 	fmt.Fprintf(&b, "\n## Suggested fix\n%s", clean(d.Fix))
-	return issueRequest{Provider: "linear", Approved: true, Title: "[Sentry] " + string(title), Body: b.String()}
+	return issueRequest{Provider: "linear", Approved: true, Title: clean(title), Body: b.String()}
 }
