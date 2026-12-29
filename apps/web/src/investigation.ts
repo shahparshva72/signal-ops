@@ -64,6 +64,7 @@ export const InvestigationView = Schema.Struct({
     gather: Schema.optional(Schema.Boolean),
     exa_gateway: Schema.String,
     exa_query: Schema.String,
+    linear_team: Schema.optional(Schema.String),
     watch: Schema.Literals(["", "critical", "error"]),
     model: Schema.Literals(["haiku", "sonnet", "opus"]),
     timeout: Schema.Number,
@@ -154,6 +155,12 @@ export function settingsInput(form: FormData) {
       .trim()
       .replace(/\/search$|\/$/, ""),
     exa_query: String(form.get("exa_query") ?? "").trim(),
+    ...(form.get("linear_team")
+      ? {
+          linear_team: String(form.get("linear_team")).trim(),
+          linear_key: String(form.get("linear_key") ?? "").trim(),
+        }
+      : {}),
     watch: form.has("enabled") ? String(form.get("watch") ?? "") : "",
     model: form.get("model"),
     daily: Number(form.get("daily")),
