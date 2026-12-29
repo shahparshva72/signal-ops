@@ -664,6 +664,34 @@ The report shows which matches fit after current evidence and code. Claude recei
 
 Wait for the minute scheduler and open the critical incident’s investigation. Look for **Automatic**, then **Evidence from other sources** and **Same service and release**. Compare the diagnosis with the pinned source lines before reviewing the draft. Leave publication unchecked. These synthetic events demonstrate matching, not an actual outage.
 
+### Rehearse without credentials
+
+From the repository root, install the workspace dependencies with `pnpm install --frozen-lockfile`. Install uv and Google Chrome or Chromium. Set `CHROMIUM_PATH` if the browser is outside its standard location.
+
+```sh
+pnpm demo --check
+pnpm demo
+```
+
+The first command builds the real web client and checks four scenarios in headless Chromium. The second opens an isolated browser with a **REHEARSAL** bar. Run the check once with network access to cache Playwright. The demo uses in-memory responses for GitHub, SignalOps APIs, MCP and Claude. It needs no Docker stack, account, connector or API key. The source links show a simulated file. Publication and unsupported changes are blocked. Closing the tab discards the session.
+
+**90-second walkthrough**
+
+1. Choose **Full evidence** and open **View timeline**. The gateway recorded 37 timeouts and PostHog recorded 12 stalled confirmations. Expand signal metadata to show the common checkout release and production environment.
+2. Set **Incident status** to investigating. Click **Investigate incident** under the gateway event, then **Run investigation**. Let the history refresh automatically.
+3. Follow **reserve.go:6**. The expired-cart branch exits before cleanup is registered. Return to the report and point out that all 40 connections were busy. Explain why the team would replay expired carts in staging before changing production.
+4. Open **Review issue draft** and check the numbered links. Leave approval unchecked. Set the incident to resolved to demonstrate the workflow, then choose **Reset demo** to restore the open incident.
+
+Switching scenarios resets the session. Reopen the timeline and investigation after each switch.
+
+| Scenario       | What to show                                                                                                                                           |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| MCP offline    | Run the investigation. The timeline explains the missing lookup and the low-confidence report retains code citations without claiming pool saturation. |
+| Worker timeout | Choose **Investigate again**. Open the last completed report without using another run. **Retry investigation** recovers on the next attempt.          |
+| Budget spent   | The fifth run exhausted the daily allowance. The run button stays disabled while the previous report remains readable.                                 |
+
+For separate backend verification, set `AUTH_TEST_DATABASE_URL` to a disposable PostgreSQL database and run `go test -race -count=1 -v ./apps/api/internal/workspace -run '^Test(EvidenceDemo|InvestigationMCP|InvestigationTimeout|InvestigationBudgetAndConcurrency)$'`. These tests exercise the application worker with simulated providers. Live acceptance still requires a signed-in private repository and an approved real connector.
+
 ### Two-minute investigation demo
 
 1. **Start with the symptom.** Open an incident in the demo repository. Show the service, environment and observed time. Use a recent completed investigation for rehearsal. Each new run consumes workspace budget.
