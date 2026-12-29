@@ -609,8 +609,7 @@ Enable the linked repository, save, then choose **Run investigation**.
   running provider call may still incur costs. Jobs queued over 30 minutes or
   running over 12 minutes are marked interrupted. Retry manually.
 - `GET`, `PUT` and `POST` on `/api/workspaces/{workspaceID}/signals/{signalID}/investigations`
-  read the view, update settings and enqueue a job respectively. Investigation
-  requires an explicit request. Automated triggers and ticket publication are future work.
+  read the view, update settings and enqueue a job respectively. The scheduler can also enqueue eligible incidents.
 
 Run `go test -race ./apps/api/internal/workspace -run 'TestInvestigation|TestDiagnos|TestSample|TestPrompt' -count=1 -v`
 with `AUTH_TEST_DATABASE_URL` for the mocked worker regressions: failure codes,
@@ -813,6 +812,23 @@ not verify GitHub access or model availability. A gap longer than three
 minutes is marked overdue. Run history distinguishes automatic and manual
 submissions. Migration 12 uses existing queue audit events to identify past
 automatic runs. Rolling it back removes the heartbeat and labels.
+
+### Automatic Linear publication
+
+In **Investigation settings**, select **Error and critical incidents**, set a daily
+limit and enter the Linear team UUID and a restricted API key. The encrypted
+settings apply to this repository. Re-enter the key when saving. Existing
+connections publish Sentry reports only. Select **Include all monitored sources**
+to also publish automatic investigations triggered by Grafana, OpenTelemetry,
+PostHog, MCP and custom webhooks. The team receives report text and code references.
+
+Forward Grafana alerts or OTLP logs, or schedule an approved read-only MCP tool
+to fetch log rows. For logs without severity, SignalOps recognizes markers such
+as `panic:`, `level=error` and HTTP 5xx responses. Explicit log levels take
+precedence. When all sources are enabled, automatic investigations can include
+up to eight nearby signals. Cross-incident matches require the same workspace,
+repository, service and environment, a different source, and an error or critical
+signal within 15 minutes. Claude writes a short title alongside the diagnosis.
 
 ### Review and publish an issue
 

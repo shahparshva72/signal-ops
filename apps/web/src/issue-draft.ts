@@ -54,10 +54,12 @@ export function issueDraft(run: View["history"][number], repo: string) {
     ),
   ];
   return {
-    title: Array.from(line(r.evidence[0] || r.hypothesis))
-      .slice(0, 120)
-      .join("")
-      .trim(),
+    title:
+      (r.title && line(r.title)) ||
+      Array.from(line(r.evidence[0] || r.hypothesis))
+        .slice(0, 120)
+        .join("")
+        .trim(),
     body: lines.join("\n"),
   };
 }
