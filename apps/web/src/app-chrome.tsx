@@ -1,18 +1,8 @@
 import { useLayoutEffect } from "react";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Activity, Monitor, Moon, Sun } from "lucide-react";
-import { themeAtom } from "./atoms.ts";
+import { themeAtom } from "./app-atoms.ts";
 import { readTheme, resolveTheme, themeKey, type Theme } from "./theme.ts";
-import { Button } from "./components/ui/button.tsx";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "./components/ui/dropdown-menu.tsx";
 
 export function Brand() {
   return (
@@ -63,31 +53,37 @@ export function ThemeMenu() {
     }
   };
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" aria-label="Choose color theme">
-          <Sun className="size-4 dark:hidden" aria-hidden="true" />
-          <Moon className="hidden size-4 dark:block" aria-hidden="true" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <DropdownMenuLabel>Appearance</DropdownMenuLabel>
-        <DropdownMenuSeparator />
-        <DropdownMenuRadioGroup value={theme} aria-label="Color theme">
-          {(
-            [
-              ["light", "Light", Sun],
-              ["dark", "Dark", Moon],
-              ["system", "System", Monitor],
-            ] as const
-          ).map(([value, label, Icon]) => (
-            <DropdownMenuRadioItem key={value} value={value} onSelect={() => choose(value)}>
-              <Icon className="size-4" aria-hidden="true" />
-              {label}
-            </DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <div
+      role="group"
+      aria-label="Color theme"
+      className="flex items-center rounded-md border bg-muted/50 p-0.5"
+    >
+      {(
+        [
+          ["light", "Light", Sun],
+          ["dark", "Dark", Moon],
+          ["system", "System", Monitor],
+        ] as const
+      ).map(([value, label, Icon]) => {
+        const active = theme === value;
+        return (
+          <button
+            key={value}
+            type="button"
+            aria-pressed={active}
+            title={label}
+            onClick={() => choose(value)}
+            className={`flex h-7 items-center gap-1.5 rounded px-2 text-xs transition-colors ${
+              active
+                ? "bg-background font-medium text-foreground shadow-sm"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <Icon className="size-3.5" aria-hidden="true" />
+            <span className="hidden sm:inline">{label}</span>
+          </button>
+        );
+      })}
+    </div>
   );
 }

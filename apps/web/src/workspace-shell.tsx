@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import {
@@ -21,13 +21,6 @@ import {
 import { logoutAtom } from "./auth-atoms.ts";
 import type { Session } from "./auth-api.ts";
 import { resultProblem } from "./auth-messages.ts";
-import { AccountSettings } from "./account-settings.tsx";
-import { WorkspaceSignals } from "./workspace-signals.tsx";
-import { WorkspaceMembers } from "./workspace-members.tsx";
-import { WorkspaceOverview } from "./workspace-overview.tsx";
-import { WorkspaceRepositories } from "./workspace-repositories.tsx";
-import { WorkspaceSettings } from "./workspace-settings.tsx";
-import { IncidentBoard } from "./incident-board.tsx";
 import {
   activeWorkspaceAtom,
   createWorkspaceAtom,
@@ -36,20 +29,12 @@ import {
   workspacesAtom,
 } from "./workspace-atoms.ts";
 import type { WorkspaceList } from "./workspace-api.ts";
-import { Badge, LoadingState, ProblemNote, resultValue } from "./ui.tsx";
+import { Badge, LoadingState, ProblemNote, fieldLabel, resultValue } from "./ui.tsx";
 import { Brand, ThemeMenu } from "./app-chrome.tsx";
 import { sections, sectionFromHash, type Section } from "./navigation.ts";
 import { Button } from "./components/ui/button.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "./components/ui/dialog.tsx";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -58,14 +43,53 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "./components/ui/dropdown-menu.tsx";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-  SheetTrigger,
-} from "./components/ui/sheet.tsx";
+
+const loadAccountSettings = () =>
+  import("./account-settings.tsx").then((module) => ({ default: module.AccountSettings }));
+const loadWorkspaceSignals = () =>
+  import("./workspace-signals.tsx").then((module) => ({ default: module.WorkspaceSignals }));
+const loadWorkspaceMembers = () =>
+  import("./workspace-members.tsx").then((module) => ({ default: module.WorkspaceMembers }));
+const loadWorkspaceOverview = () =>
+  import("./workspace-overview.tsx").then((module) => ({ default: module.WorkspaceOverview }));
+const loadWorkspaceRepositories = () =>
+  import("./workspace-repositories.tsx").then((module) => ({
+    default: module.WorkspaceRepositories,
+  }));
+const loadWorkspaceSettings = () =>
+  import("./workspace-settings.tsx").then((module) => ({ default: module.WorkspaceSettings }));
+const loadIncidentBoard = () =>
+  import("./incident-board.tsx").then((module) => ({ default: module.IncidentBoard }));
+
+const AccountSettings = lazy(loadAccountSettings);
+const WorkspaceSignals = lazy(loadWorkspaceSignals);
+const WorkspaceMembers = lazy(loadWorkspaceMembers);
+const WorkspaceOverview = lazy(loadWorkspaceOverview);
+const WorkspaceRepositories = lazy(loadWorkspaceRepositories);
+const WorkspaceSettings = lazy(loadWorkspaceSettings);
+const IncidentBoard = lazy(loadIncidentBoard);
+
+const loadMobileNavigationSheet = () =>
+  import("./mobile-navigation-sheet.tsx").then((module) => ({
+    default: module.MobileNavigationSheet,
+  }));
+const MobileNavigationSheet = lazy(loadMobileNavigationSheet);
+const loadCreateWorkspaceDialog = () =>
+  import("./create-workspace-dialog.tsx").then((module) => ({
+    default: module.CreateWorkspaceDialogFrame,
+  }));
+const CreateWorkspaceDialogFrame = lazy(loadCreateWorkspaceDialog);
+
+const sectionLoaders: Record<Section, () => Promise<unknown>> = {
+  overview: loadWorkspaceOverview,
+  incidents: loadIncidentBoard,
+  signals: loadWorkspaceSignals,
+  repositories: loadWorkspaceRepositories,
+  integrations: loadWorkspaceSignals,
+  members: loadWorkspaceMembers,
+  settings: loadWorkspaceSettings,
+  account: loadAccountSettings,
+};
 
 const icons = {
   overview: LayoutDashboard,
@@ -112,6 +136,8 @@ function Navigation({
                     href={`#${id}`}
                     aria-current={section === id ? "page" : undefined}
                     onClick={onNavigate}
+                    onFocus={() => void sectionLoaders[id]()}
+                    onPointerEnter={() => void sectionLoaders[id]()}
                     className="sidebar-link"
                   >
                     <Icon className="size-4 opacity-75" aria-hidden="true" />
@@ -136,6 +162,13 @@ export function WorkspaceShell({ user }: { user: Session["user"] }) {
   const logoutResult = useAtomValue(logoutAtom);
   const logoutProblem = resultProblem(logoutResult);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [mobileReady, setMobileReady] = useState(false);
+  const mobileButton = useRef<HTMLButtonElement>(null);
+  const openMobileNavigation = () => {
+    void loadMobileNavigationSheet();
+    setMobileReady(true);
+    setMobileOpen(true);
+  };
   const list = workspaces._tag === "Success" ? workspaces.value : null;
   const hasWorkspace = !!list?.workspaces.length && active !== null;
   const activeWorkspace = list?.workspaces.find((workspace) => workspace.id === active);
@@ -233,36 +266,41 @@ export function WorkspaceShell({ user }: { user: Session["user"] }) {
       <div className="min-w-0">
         <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-3 border-b bg-background/95 px-4 backdrop-blur-sm sm:px-8 lg:px-10">
           <div className="flex min-w-0 items-center gap-3">
-            <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
-              <SheetTrigger asChild>
-                <Button
-                  variant="outline"
-                  size="icon"
-                  className="lg:hidden"
-                  aria-label="Open navigation"
+            <Button
+              variant="outline"
+              size="icon"
+              className="lg:hidden"
+              aria-label="Open navigation"
+              ref={mobileButton}
+              aria-expanded={mobileOpen}
+              onClick={openMobileNavigation}
+              onFocus={() => void loadMobileNavigationSheet()}
+              onPointerEnter={() => void loadMobileNavigationSheet()}
+            >
+              <Menu className="size-4" aria-hidden="true" />
+            </Button>
+            {mobileReady ? (
+              <Suspense fallback={null}>
+                <MobileNavigationSheet
+                  open={mobileOpen}
+                  onOpenChange={setMobileOpen}
+                  onCloseAutoFocus={() => mobileButton.current?.focus()}
                 >
-                  <Menu className="size-4" aria-hidden="true" />
-                </Button>
-              </SheetTrigger>
-              <SheetContent side="left" className="w-72 gap-0 overflow-y-auto bg-sidebar p-4">
-                <SheetHeader className="px-2 pb-6">
-                  <SheetTitle>SignalOps</SheetTitle>
-                  <SheetDescription>Workspace navigation</SheetDescription>
-                </SheetHeader>
-                <div className="mb-6">
-                  {list?.workspaces.length ? (
-                    <WorkspaceSwitcher list={list} activeID={active} />
-                  ) : (
-                    <CreateWorkspaceDialog />
-                  )}
-                </div>
-                <Navigation
-                  section={section}
-                  hasWorkspace={hasWorkspace}
-                  onNavigate={() => setMobileOpen(false)}
-                />
-              </SheetContent>
-            </Sheet>
+                  <div className="mb-6">
+                    {list?.workspaces.length ? (
+                      <WorkspaceSwitcher list={list} activeID={active} />
+                    ) : (
+                      <CreateWorkspaceDialog />
+                    )}
+                  </div>
+                  <Navigation
+                    section={section}
+                    hasWorkspace={hasWorkspace}
+                    onNavigate={() => setMobileOpen(false)}
+                  />
+                </MobileNavigationSheet>
+              </Suspense>
+            ) : null}
             <span className="hidden max-w-48 truncate text-xs text-muted-foreground sm:inline">
               {activeWorkspace?.name ?? "Your workspace"}
             </span>
@@ -314,7 +352,7 @@ export function WorkspaceShell({ user }: { user: Session["user"] }) {
           {logoutProblem && !logoutResult.waiting ? (
             <ProblemNote problem={logoutProblem} className="mb-5" />
           ) : null}
-          {body}
+          <Suspense fallback={<LoadingState label="Loading section…" />}>{body}</Suspense>
         </main>
       </div>
     </div>
@@ -323,15 +361,23 @@ export function WorkspaceShell({ user }: { user: Session["user"] }) {
 
 function WorkspaceSwitcher({ list, activeID }: { list: WorkspaceList; activeID: string | null }) {
   const [createOpen, setCreateOpen] = useState(false);
+  const [createReady, setCreateReady] = useState(false);
+  const switcherButton = useRef<HTMLButtonElement>(null);
+  const openCreateWorkspace = () => {
+    void loadCreateWorkspaceDialog();
+    setCreateReady(true);
+    setCreateOpen(true);
+  };
   const switchWorkspace = useAtomSet(switchWorkspaceAtom);
   const switchResult = useAtomValue(switchWorkspaceAtom);
   const activeWorkspace = list.workspaces.find((workspace) => workspace.id === activeID);
   const problem = resultProblem(switchResult);
   return (
     <div>
-      <DropdownMenu>
+      <DropdownMenu onOpenChange={(open) => open && void loadCreateWorkspaceDialog()}>
         <DropdownMenuTrigger asChild>
           <Button
+            ref={switcherButton}
             variant="outline"
             className="h-auto w-full justify-start gap-2.5 bg-card px-3 py-3 text-left"
             disabled={switchResult.waiting}
@@ -370,7 +416,7 @@ function WorkspaceSwitcher({ list, activeID }: { list: WorkspaceList; activeID: 
             </DropdownMenuItem>
           ))}
           <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={() => setCreateOpen(true)}>
+          <DropdownMenuItem onSelect={openCreateWorkspace}>
             <Plus className="size-4" aria-hidden="true" />
             Create workspace
           </DropdownMenuItem>
@@ -382,39 +428,59 @@ function WorkspaceSwitcher({ list, activeID }: { list: WorkspaceList; activeID: 
         </span>
       ) : null}
       {problem && !switchResult.waiting ? <ProblemNote problem={problem} className="mt-2" /> : null}
-      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Create workspace</DialogTitle>
-            <DialogDescription>
-              A shared home for your repositories, signals, and team.
-            </DialogDescription>
-          </DialogHeader>
-          <CreateWorkspaceForm onCreated={() => setCreateOpen(false)} />
-        </DialogContent>
-      </Dialog>
+      {createReady ? (
+        <Suspense fallback={null}>
+          <CreateWorkspaceDialogFrame
+            open={createOpen}
+            onOpenChange={setCreateOpen}
+            onCloseAutoFocus={() => switcherButton.current?.focus()}
+            description="A shared home for your repositories, signals, and team."
+          >
+            <CreateWorkspaceForm onCreated={() => setCreateOpen(false)} />
+          </CreateWorkspaceDialogFrame>
+        </Suspense>
+      ) : null}
     </div>
   );
 }
 
 function CreateWorkspaceDialog() {
   const [open, setOpen] = useState(false);
+  const [ready, setReady] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const openDialog = () => {
+    void loadCreateWorkspaceDialog();
+    setReady(true);
+    setOpen(true);
+  };
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button variant="outline" className="w-full">
-          <Plus className="size-4" aria-hidden="true" />
-          Create workspace
-        </Button>
-      </DialogTrigger>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Create workspace</DialogTitle>
-          <DialogDescription>Connect your team and your software.</DialogDescription>
-        </DialogHeader>
-        <CreateWorkspaceForm onCreated={() => setOpen(false)} />
-      </DialogContent>
-    </Dialog>
+    <>
+      <Button
+        ref={button}
+        variant="outline"
+        className="w-full"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={openDialog}
+        onFocus={() => void loadCreateWorkspaceDialog()}
+        onPointerEnter={() => void loadCreateWorkspaceDialog()}
+      >
+        <Plus className="size-4" aria-hidden="true" />
+        Create workspace
+      </Button>
+      {ready ? (
+        <Suspense fallback={null}>
+          <CreateWorkspaceDialogFrame
+            open={open}
+            onOpenChange={setOpen}
+            onCloseAutoFocus={() => button.current?.focus()}
+            description="Connect your team and your software."
+          >
+            <CreateWorkspaceForm onCreated={() => setOpen(false)} />
+          </CreateWorkspaceDialogFrame>
+        </Suspense>
+      ) : null}
+    </>
   );
 }
 
@@ -444,7 +510,7 @@ export function CreateWorkspaceForm({
         });
       }}
     >
-      <label className="grid gap-2 text-xs font-medium">
+      <label className={fieldLabel}>
         Workspace name
         <Input
           value={name}
@@ -454,7 +520,7 @@ export function CreateWorkspaceForm({
           required
         />
       </label>
-      <label className="grid gap-2 text-xs font-medium">
+      <label className={fieldLabel}>
         <span>
           Description <span className="font-normal text-muted-foreground">(optional)</span>
         </span>

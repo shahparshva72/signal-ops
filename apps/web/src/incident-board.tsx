@@ -1,27 +1,34 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { incidentBoardFor, editIncidentFor } from "./atoms.ts";
 import { incidentScope, policyInput, statuses, type Board } from "./incidents.ts";
 import { resultProblem } from "./auth-messages.ts";
 import { workspaceDetailFor } from "./workspace-atoms.ts";
 import { can } from "./workspace-permissions.ts";
-import { InvestigationPanel } from "./investigation-panel.tsx";
 import {
   Badge,
-  ConfirmAction,
-  Disclosure,
   PageHeader,
   ProblemNote,
+  checkboxLabel,
+  fieldLabel,
+  formHint,
   formatTime,
   incidentStatusTone,
   muted,
   severityTone,
 } from "./ui.tsx";
+import { ConfirmAction, Disclosure } from "./workspace-ui.tsx";
 import { Button } from "./components/ui/button.tsx";
 import { Card, CardContent } from "./components/ui/card.tsx";
 import { Checkbox } from "./components/ui/checkbox.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { NativeSelect } from "./components/ui/native-select.tsx";
+
+const loadInvestigationPanel = () =>
+  import("./investigation-panel.tsx").then((module) => ({
+    default: module.InvestigationPanel,
+  }));
+const InvestigationPanel = lazy(loadInvestigationPanel);
 
 function Settings({
   policy,
@@ -42,13 +49,13 @@ function Settings({
           save(policyInput(new FormData(e.currentTarget)));
         }}
       >
-        <p className={muted}>
+        <p className={formHint}>
           New signal groups use these workspace rules. Existing assignments stay in place. Matching
           trace IDs score 100, identical titles 75, service 35, endpoint and error type 40 each,
           release 10 and a shared attribute 15.
         </p>
         <div className="flex flex-wrap gap-4">
-          <label className="grid gap-1">
+          <label className={fieldLabel}>
             Time window (minutes)
             <Input
               name="minutes"
@@ -59,7 +66,7 @@ function Settings({
               defaultValue={policy.minutes}
             />
           </label>
-          <label className="grid gap-1">
+          <label className={fieldLabel}>
             Minimum match score (1–100)
             <Input
               name="threshold"
@@ -83,8 +90,8 @@ function Settings({
             ],
           ] as const
         ).map(([key, label]) => (
-          <label key={key}>
-            <Checkbox name={key} defaultChecked={policy[key]} /> {label}
+          <label className={checkboxLabel} key={key}>
+            <Checkbox className="mt-0.5" name={key} defaultChecked={policy[key]} /> {label}
           </label>
         ))}
         <Button className="justify-self-start" disabled={busy}>
@@ -188,7 +195,7 @@ export function IncidentBoard({ ws, user }: { ws: string; user: string }) {
                   <div className="flex flex-wrap items-center gap-3">
                     {manager ? (
                       <>
-                        <label>
+                        <label className={fieldLabel}>
                           Status{" "}
                           <NativeSelect
                             aria-label="Incident status"
@@ -250,7 +257,9 @@ export function IncidentBoard({ ws, user }: { ws: string; user: string }) {
                     ) : null}
                   </div>
                   <h3 className="font-medium">Timeline · latest observation per signal group</h3>
-                  {item.groups > 50 ? <p>Showing the latest 50 groups.</p> : null}
+                  {item.groups > 50 ? (
+                    <p className="text-xs text-muted-foreground">Showing the latest 50 groups.</p>
+                  ) : null}
                   <ol className="space-y-4 border-l border-border pl-4">
                     {item.timeline.map((g) => (
                       <li key={g.id} className="space-y-1 break-words">
@@ -260,7 +269,9 @@ export function IncidentBoard({ ws, user }: { ws: string; user: string }) {
                         <p className="font-medium">
                           {g.title} · {g.occurrences}×
                         </p>
-                        <p>Grouping reason · {g.match_reason}</p>
+                        <p className="text-xs text-muted-foreground">
+                          Grouping reason · {g.match_reason}
+                        </p>
                         {Object.keys(g.metadata).length ? (
                           <Disclosure compact title="Signal metadata" className="bg-muted/30">
                             <pre className="mt-2 whitespace-pre-wrap break-all text-sm">
@@ -275,7 +286,10 @@ export function IncidentBoard({ ws, user }: { ws: string; user: string }) {
                               size="sm"
                               className="h-auto px-0"
                               type="button"
-                              onClick={() => setAnchor(anchor === g.id ? "" : g.id)}
+                              onClick={() => {
+                                void loadInvestigationPanel();
+                                setAnchor(anchor === g.id ? "" : g.id);
+                              }}
                             >
                               {anchor === g.id ? "Close investigation" : "Investigate incident"} ·{" "}
                               {g.full_name}
@@ -313,11 +327,13 @@ export function IncidentBoard({ ws, user }: { ws: string; user: string }) {
                         Investigation uses this signal and up to eight other linked groups from{" "}
                         {group.full_name}. Other repositories require separate investigation.
                       </p>
-                      <InvestigationPanel
-                        key={group.id}
-                        scope={incidentScope(ws, item.id, group.id, user)}
-                        repo={group.full_name}
-                      />
+                      <Suspense fallback={<p role="status">Loading investigation…</p>}>
+                        <InvestigationPanel
+                          key={group.id}
+                          scope={incidentScope(ws, item.id, group.id, user)}
+                          repo={group.full_name}
+                        />
+                      </Suspense>
                     </>
                   ) : null}
                 </>

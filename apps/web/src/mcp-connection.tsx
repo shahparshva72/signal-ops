@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { muted } from "./ui.tsx";
+import { fieldLabel, formHint } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { NativeSelect } from "./components/ui/native-select.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
@@ -26,7 +26,7 @@ export function ConnectionFields({ profiles = [] }: { profiles?: readonly string
   const [transport, setTransport] = useState("https");
   return (
     <>
-      <label>
+      <label className={fieldLabel}>
         Transport
         <NativeSelect
           name="transport"
@@ -41,7 +41,7 @@ export function ConnectionFields({ profiles = [] }: { profiles?: readonly string
         </NativeSelect>
       </label>
       {transport === "legacy" ? (
-        <label>
+        <label className={fieldLabel}>
           Profile
           <NativeSelect className="w-full" name="profile">
             {profiles.map((name) => (
@@ -50,7 +50,7 @@ export function ConnectionFields({ profiles = [] }: { profiles?: readonly string
           </NativeSelect>
         </label>
       ) : transport === "https" ? (
-        <label>
+        <label className={fieldLabel}>
           Public HTTPS server URL
           <Input
             name="endpoint"
@@ -63,7 +63,7 @@ export function ConnectionFields({ profiles = [] }: { profiles?: readonly string
         </label>
       ) : (
         <>
-          <label>
+          <label className={fieldLabel}>
             Reviewed package with exact version
             <Input
               required
@@ -72,32 +72,31 @@ export function ConnectionFields({ profiles = [] }: { profiles?: readonly string
               placeholder={transport === "npm" ? "@org/server@1.2.3" : "server==1.2.3"}
             />
           </label>
-          <label>
+          <label className={fieldLabel}>
             Arguments, one per line
             <Textarea name="args" />
           </label>
-          <label>
+          <label className={fieldLabel}>
             Allowed HTTPS hostnames, one per line
             <Textarea name="hosts" placeholder="api.example.org" />
           </label>
-          <p className={muted}>
+          <p className={formHint}>
             This runs third-party code in a disposable Sprite. Only install packages you trust. The
             process receives the token as MCP_TOKEN.
           </p>
         </>
       )}
-      <label>
+      <label className={fieldLabel}>
         Connector token (optional)
         <Input
           name="token"
           type="password"
           maxLength={4096}
           autoComplete="new-password"
-
           placeholder="Read-only credential"
         />
       </label>
-      <p className={muted}>
+      <p className={formHint}>
         Use a scoped credential. Keep secrets out of URLs and arguments. Connection tests use Sprite
         compute.
       </p>

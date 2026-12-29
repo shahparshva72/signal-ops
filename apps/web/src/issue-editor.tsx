@@ -4,7 +4,8 @@ import { publishIssueFor, releaseIssueFor } from "./atoms.ts";
 import { issueDraft } from "./issue-draft.ts";
 import type { View } from "./investigation.ts";
 import { resultProblem } from "./auth-messages.ts";
-import { ConfirmAction, Disclosure, muted, ProblemNote } from "./ui.tsx";
+import { checkboxLabel, fieldLabel, formHint, ProblemNote } from "./ui.tsx";
+import { ConfirmAction, Disclosure } from "./workspace-ui.tsx";
 import { Button } from "./components/ui/button.tsx";
 import { Checkbox } from "./components/ui/checkbox.tsx";
 import { Input } from "./components/ui/input.tsx";
@@ -35,7 +36,10 @@ export function IssueEditor({
   return (
     <Disclosure title="Review issue draft" className="rounded-xl">
       {issues.length ? (
-        <ul className="grid gap-1 pt-3" aria-label="Existing publications">
+        <ul
+          className="grid gap-2 rounded-md border bg-muted/20 p-3 text-xs"
+          aria-label="Existing publications"
+        >
           {issues.map((issue) => (
             <li key={issue.provider + issue.destination} className="break-all">
               {issue.provider === "github" ? "GitHub" : "Linear"} · {issue.destination} ·{" "}
@@ -80,7 +84,7 @@ export function IssueEditor({
       ) : null}
       {releaseProblem ? <ProblemNote problem={releaseProblem} /> : null}
       <form
-        className="grid gap-3 pt-3"
+        className="grid gap-4 pt-3"
         onInput={(e) => {
           const approval = e.currentTarget.elements.namedItem("approved") as HTMLInputElement;
           if (e.target !== approval) approval.checked = false;
@@ -100,8 +104,8 @@ export function IssueEditor({
           });
         }}
       >
-        <fieldset disabled={result.waiting} className="grid min-w-0 gap-3">
-          <label className="grid gap-1">
+        <fieldset disabled={result.waiting} className="grid min-w-0 gap-4">
+          <label className={fieldLabel}>
             Destination
             <NativeSelect value={provider} onChange={(e) => setProvider(e.target.value)}>
               <option value="github">GitHub · {repo}</option>
@@ -110,33 +114,33 @@ export function IssueEditor({
           </label>
           {provider === "linear" ? (
             <>
-              <label className="grid gap-1">
+              <label className={fieldLabel}>
                 Linear team UUID
                 <Input name="team" required />
               </label>
-              <label className="grid gap-1">
+              <label className={fieldLabel}>
                 Linear API key (used once)
                 <Input name="key" type="password" autoComplete="one-time-code" required />
               </label>
             </>
           ) : null}
-          <label className="grid gap-1">
+          <label className={fieldLabel}>
             Issue title
             <Input name="title" required maxLength={120} defaultValue={draft.title} />
           </label>
-          <label className="grid gap-1">
+          <label className={fieldLabel}>
             Issue body (Markdown)
             <Textarea required name="body" rows={12} defaultValue={draft.body} />
           </label>
-          <p className={muted}>
+          <p className={formHint}>
             This sends the edited text to the selected destination, which may be public. Check
             source links, mentions and sensitive data. Mentions, images and HTML from the report are
             made inert in the draft. Unsaved edits are lost on reload. Existing SignalOps
             publications for this destination are reused.
           </p>
-          <label key={provider}>
-            <Checkbox required name="approved" /> I reviewed the text and approve publication to{" "}
-            {provider === "github" ? repo : "this Linear team"}.
+          <label className={checkboxLabel} key={provider}>
+            <Checkbox className="mt-0.5" required name="approved" /> I reviewed the text and approve
+            publication to {provider === "github" ? repo : "this Linear team"}.
           </label>
           <Button className="justify-self-start">
             {result.waiting ? "Publishing…" : "Publish issue"}

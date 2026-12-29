@@ -13,7 +13,8 @@ import {
   workspaceMembersFor,
 } from "./workspace-atoms.ts";
 import type { Member, WorkspaceRole } from "./workspace-api.ts";
-import { Badge, ConfirmAction, PageHeader, ProblemNote, formatTime, muted } from "./ui.tsx";
+import { Badge, PageHeader, ProblemNote, fieldLabel, formatTime, muted } from "./ui.tsx";
+import { ConfirmAction } from "./workspace-ui.tsx";
 import { Button } from "./components/ui/button.tsx";
 import { Card, CardContent, CardHeader, CardTitle } from "./components/ui/card.tsx";
 import { Input } from "./components/ui/input.tsx";
@@ -116,7 +117,7 @@ function AddMemberForm({ workspaceID, owner }: { workspaceID: string; owner: boo
       }}
     >
       <div className="flex flex-wrap items-end gap-3">
-        <label className="grid gap-1 text-sm">
+        <label className={fieldLabel}>
           GitHub username
           <Input
             className="w-56"
@@ -127,7 +128,7 @@ function AddMemberForm({ workspaceID, owner }: { workspaceID: string; owner: boo
           />
         </label>
         {owner ? (
-          <label className="grid gap-1 text-sm">
+          <label className={fieldLabel}>
             Role
             <NativeSelect
               value={role}
@@ -267,7 +268,7 @@ function TransferOwnership({
           </p>
         ) : (
           <div className="mt-4 flex flex-wrap items-end gap-3">
-            <label className="grid gap-1 text-sm">
+            <label className={fieldLabel}>
               New owner
               <NativeSelect value={target} onChange={(event) => setTarget(event.target.value)}>
                 <option value="">Choose a member</option>

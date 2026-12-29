@@ -5,7 +5,8 @@ import { whenSignedIn, withSession } from "./auth-atoms.ts";
 import { requestJson } from "./api.ts";
 import { mutateJson } from "./workspace-api.ts";
 import { resultProblem } from "./auth-messages.ts";
-import { Disclosure, muted, ProblemNote } from "./ui.tsx";
+import { fieldLabel, formHint, ProblemNote } from "./ui.tsx";
+import { Disclosure } from "./workspace-ui.tsx";
 import { Button } from "./components/ui/button.tsx";
 import { Card, CardContent } from "./components/ui/card.tsx";
 import { Input } from "./components/ui/input.tsx";
@@ -43,7 +44,7 @@ export function ExecutionPolicy({ path }: { path: string }) {
   return (
     <Card size="sm" className="my-4">
       <CardContent className="space-y-2">
-        <p>
+        <p className="text-sm">
           Managed MCP · {enabled ? "Available" : "Disabled on this deployment"} · {policy.sources}{" "}
           sources and {policy.daily} runs per workspace per UTC day
         </p>
@@ -71,12 +72,12 @@ export function ExecutionPolicy({ path }: { path: string }) {
                 });
               }}
             >
-              <p className={muted}>
+              <p className={formHint}>
                 Applies to every workspace. Only approve trusted public hosts and reviewed packages.
                 A blank list grants no access. Discovery and scheduled jobs count toward both daily
                 limits.
               </p>
-              <label>
+              <label className={fieldLabel}>
                 Allowed hostnames · one per line
                 <Textarea
                   name="hosts"
@@ -84,7 +85,7 @@ export function ExecutionPolicy({ path }: { path: string }) {
                   placeholder="mcp.example.org"
                 />
               </label>
-              <label>
+              <label className={fieldLabel}>
                 Allowed package versions · one per line
                 <Textarea
                   name="packages"
@@ -92,7 +93,7 @@ export function ExecutionPolicy({ path }: { path: string }) {
                   placeholder="@team/server@1.2.3 or team-server==1.2.3"
                 />
               </label>
-              <label>
+              <label className={fieldLabel}>
                 MCP sources per workspace{" "}
                 <Input
                   required
@@ -103,7 +104,7 @@ export function ExecutionPolicy({ path }: { path: string }) {
                   defaultValue={policy.sources}
                 />
               </label>
-              <label>
+              <label className={fieldLabel}>
                 Daily runs per workspace{" "}
                 <Input
                   required
@@ -114,7 +115,7 @@ export function ExecutionPolicy({ path }: { path: string }) {
                   defaultValue={policy.daily}
                 />
               </label>
-              <label>
+              <label className={fieldLabel}>
                 Daily runs across all workspaces{" "}
                 <Input
                   required
@@ -136,7 +137,7 @@ export function ExecutionPolicy({ path }: { path: string }) {
             </form>
           </Disclosure>
         ) : (
-          <p className={muted}>
+          <p className={formHint}>
             The deployment operator approves server hostnames and package versions.
           </p>
         )}

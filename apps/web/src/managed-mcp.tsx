@@ -8,7 +8,8 @@ import { requestJson } from "./api.ts";
 import { whenSignedIn, withSession } from "./auth-atoms.ts";
 import { resultProblem } from "./auth-messages.ts";
 import { mutateJson } from "./workspace-api.ts";
-import { ConfirmAction, Disclosure, muted, formatTime, ProblemNote } from "./ui.tsx";
+import { checkboxLabel, fieldLabel, formHint, formatTime, ProblemNote } from "./ui.tsx";
+import { ConfirmAction, Disclosure } from "./workspace-ui.tsx";
 import { Button } from "./components/ui/button.tsx";
 import { Card, CardContent } from "./components/ui/card.tsx";
 import { Checkbox } from "./components/ui/checkbox.tsx";
@@ -109,7 +110,7 @@ function Panel({ path, onIngest }: { path: string; onIngest: () => void }) {
     <Card size="sm" className="mt-3">
       <CardContent className="grid gap-3">
         <div className="flex items-center justify-between">
-          <strong>Sprite monitoring</strong>
+          <h3 className="text-sm font-semibold">Sprite monitoring</h3>
           <Button variant="outline" size="sm" type="button" onClick={() => refresh()}>
             Refresh runs
           </Button>
@@ -118,7 +119,7 @@ function Panel({ path, onIngest }: { path: string; onIngest: () => void }) {
         {data && binding ? (
           <>
             {!data.enabled ? (
-              <p>
+              <p className="text-sm text-muted-foreground">
                 Sprite execution is disabled on this deployment. The local MCP bridge remains
                 available.
               </p>
@@ -129,7 +130,7 @@ function Panel({ path, onIngest }: { path: string; onIngest: () => void }) {
               >
                 <form
                   ref={connectionForm}
-                  className="grid gap-2"
+                  className="grid gap-4"
                   onSubmit={(event) => {
                     event.preventDefault();
                     const form = new FormData(event.currentTarget);
@@ -165,15 +166,16 @@ function Panel({ path, onIngest }: { path: string; onIngest: () => void }) {
               </Disclosure>
             )}
             {binding.profile ? (
-              <p>
-                {binding.profile} · {binding.tool || "No tool selected"} ·{" "}
+              <div className="rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+                <span className="font-medium text-foreground">{binding.profile}</span> ·{" "}
+                {binding.tool || "No tool selected"} ·{" "}
                 {binding.next ? "Next run " + formatTime(binding.next) : "Manual only"}
-              </p>
+              </div>
             ) : null}
             {binding.tools.length > 0 ? (
               <Disclosure compact title="Select tool and replace settings">
                 <form
-                  className="mt-2 grid gap-2"
+                  className="mt-2 grid gap-4"
                   key={binding.profile + binding.tool + binding.minutes}
                   onSubmit={(event) => {
                     event.preventDefault();
@@ -205,11 +207,11 @@ function Panel({ path, onIngest }: { path: string; onIngest: () => void }) {
                     }
                   }}
                 >
-                  <p className={muted}>
+                  <p className={formHint}>
                     Saving replaces all arguments and mappings. Existing values are hidden. Use a
                     read-only tool.
                   </p>
-                  <label>
+                  <label className={fieldLabel}>
                     Tool{" "}
                     <NativeSelect
                       name="tool"
@@ -225,7 +227,7 @@ function Panel({ path, onIngest }: { path: string; onIngest: () => void }) {
                       ))}
                     </NativeSelect>
                   </label>
-                  <label>
+                  <label className={fieldLabel}>
                     Arguments (JSON)
                     <Textarea name="arguments" required defaultValue="{}" />
                   </label>
@@ -234,16 +236,16 @@ function Panel({ path, onIngest }: { path: string; onIngest: () => void }) {
                     aria-label="Result list path"
                     placeholder="List path, e.g. result.items · blank for root"
                   />
-                  <label>
+                  <label className={fieldLabel}>
                     Fields mapped to result paths
-                    <span className={muted + " block text-sm"}>
+                    <span className={formHint + " block"}>
                       Map id and title. Optional keys include severity, fingerprint, service,
                       environment, release, trace_id, endpoint, error_type, timestamp (RFC 3339) and
                       attributes (small string map). Only map values safe for all workspace members.
                     </span>
                     <Textarea name="fields" required defaultValue={'{"id":"id","title":"title"}'} />
                   </label>
-                  <label>
+                  <label className={fieldLabel}>
                     Frequency{" "}
                     <NativeSelect className="w-full" name="minutes" defaultValue={binding.minutes}>
                       {[0, 15, 60, 360, 1440].map((n) => (
@@ -253,12 +255,14 @@ function Panel({ path, onIngest }: { path: string; onIngest: () => void }) {
                       ))}
                     </NativeSelect>
                   </label>
-                  <label>
-                    <Checkbox required name="approved" /> I reviewed the selected tool and approve
-                    read-only execution with these arguments.
+                  <label className={checkboxLabel}>
+                    <Checkbox required name="approved" className="mt-0.5" /> I reviewed the selected
+                    tool and approve read-only execution with these arguments.
                   </label>
                   {invalid ? (
-                    <p role="alert">Enter JSON objects for both arguments and fields.</p>
+                    <p role="alert" className="text-xs text-destructive">
+                      Enter JSON objects for both arguments and fields.
+                    </p>
                   ) : null}
                   <Button className="justify-self-start" type="submit" disabled={busy}>
                     Save monitoring settings
@@ -290,7 +294,7 @@ function Panel({ path, onIngest }: { path: string; onIngest: () => void }) {
                   });
                 }}
               >
-                <label>
+                <label className={fieldLabel}>
                   Schedule{" "}
                   <NativeSelect className="w-full" name="minutes" defaultValue={binding.minutes}>
                     {[0, 15, 60, 360, 1440].map((n) => (
@@ -318,10 +322,13 @@ function Panel({ path, onIngest }: { path: string; onIngest: () => void }) {
               </Button>
             ) : null}
             <h4 className="font-medium">Recent runs</h4>
-            {binding.runs.length === 0 ? <p>No executions yet.</p> : null}
-            <ol aria-live="polite">
+            {binding.runs.length === 0 ? <p className={formHint}>No executions yet.</p> : null}
+            <ol aria-live="polite" className="space-y-2">
               {binding.runs.map((run) => (
-                <li className="border-t border-border py-2" key={run.id}>
+                <li
+                  className="border-t border-border pt-2 text-xs text-muted-foreground first:border-0 first:pt-0"
+                  key={run.id}
+                >
                   {formatTime(run.created_at)} · {run.action} · {run.status}{" "}
                   {run.failure
                     ? run.failure.replaceAll("_", " ")

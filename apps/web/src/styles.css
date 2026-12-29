@@ -128,8 +128,7 @@
   a {
     -webkit-tap-highlight-color: transparent;
   }
-  button:not(:disabled),
-  summary {
+  button:not(:disabled) {
     cursor: pointer;
   }
   :focus-visible {
@@ -155,18 +154,6 @@
 }
 .eyebrow {
   @apply font-mono text-[10px] font-medium tracking-[0.12em] text-muted-foreground uppercase;
-}
-.system-status summary {
-  @apply flex list-none items-center gap-2 text-xs;
-}
-.system-status summary::-webkit-details-marker {
-  display: none;
-}
-.system-status dl {
-  @apply mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs capitalize;
-}
-.system-status dt {
-  @apply text-muted-foreground;
 }
 .status-dot {
   @apply inline-block size-1.5 shrink-0 rounded-full;

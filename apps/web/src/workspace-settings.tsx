@@ -10,7 +10,7 @@ import {
   workspaceDetailViewFor,
 } from "./workspace-atoms.ts";
 import type { WorkspaceDetail } from "./workspace-api.ts";
-import { PageHeader, ProblemNote, muted } from "./ui.tsx";
+import { PageHeader, ProblemNote, fieldLabel, muted } from "./ui.tsx";
 import { Button } from "./components/ui/button.tsx";
 import { Card, CardContent, CardHeader, CardTitle } from "./components/ui/card.tsx";
 import { Input } from "./components/ui/input.tsx";
@@ -90,7 +90,7 @@ function SettingsForm({ workspaceID, detail }: { workspaceID: string; detail: Wo
           });
         }}
       >
-        <label className="grid gap-1 text-sm">
+        <label className={fieldLabel}>
           Name
           <Input
             value={editable ? name : detail.name}
@@ -100,7 +100,7 @@ function SettingsForm({ workspaceID, detail }: { workspaceID: string; detail: Wo
             required
           />
         </label>
-        <label className="grid gap-1 text-sm">
+        <label className={fieldLabel}>
           Description
           <Textarea
             value={editable ? description : detail.description}
@@ -168,7 +168,7 @@ function DangerZone({ workspaceID, slug }: { workspaceID: string; slug: string }
           Associations, memberships, and workspace history are deleted. GitHub repositories and
           installations are untouched.
         </p>
-        <label className="mt-4 grid max-w-sm gap-1 text-sm">
+        <label className={`mt-4 max-w-sm ${fieldLabel}`}>
           <span>
             Type <code>{slug}</code> to enable deletion
           </span>

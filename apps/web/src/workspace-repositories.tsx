@@ -17,7 +17,8 @@ import {
   workspaceRepositoriesFor,
 } from "./workspace-atoms.ts";
 import type { WorkspaceRepository } from "./workspace-api.ts";
-import { Badge, ConfirmAction, PageHeader, ProblemNote, muted, resultValue } from "./ui.tsx";
+import { Badge, PageHeader, ProblemNote, muted, resultValue } from "./ui.tsx";
+import { ConfirmAction } from "./workspace-ui.tsx";
 import { Button } from "./components/ui/button.tsx";
 import { Card, CardContent, CardHeader, CardTitle } from "./components/ui/card.tsx";
 import { Input } from "./components/ui/input.tsx";

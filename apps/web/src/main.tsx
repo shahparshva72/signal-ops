@@ -1,13 +1,12 @@
-import { StrictMode } from "react";
+import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { RegistryProvider, useAtomRefresh, useAtomValue } from "@effect/atom-react";
-import { Activity, ArrowDown, FolderGit2, Radio, ScanLine } from "lucide-react";
-import { connectionAtom, statusAtom } from "./atoms";
+import { Activity, ChevronDown, FolderGit2, Radio, ScanLine } from "lucide-react";
+import { connectionAtom, statusAtom } from "./app-atoms";
 import { sessionAtom } from "./auth-atoms";
 import { AuthPanel } from "./auth-panel";
 import { Brand, ThemeController, ThemeMenu } from "./app-chrome.tsx";
 import { Button } from "./components/ui/button.tsx";
-import { TooltipProvider } from "./components/ui/tooltip.tsx";
 import "./styles.css";
 
 function App() {
@@ -110,6 +109,10 @@ function Footer({ signedIn = false }: { signedIn?: boolean }) {
 function SystemStatus() {
   const connection = useAtomValue(connectionAtom);
   const refreshStatus = useAtomRefresh(statusAtom);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (connection.state === "error") setOpen(true);
+  }, [connection.state]);
   const label =
     connection.state === "connected"
       ? "All systems connected"
@@ -117,45 +120,56 @@ function SystemStatus() {
         ? "Checking connection"
         : "Connection needs attention";
   return (
-    <details className="system-status" open={connection.state === "error" ? true : undefined}>
-      <summary>
-        <span className={`status-dot ${connection.state}`} aria-hidden="true" />
-        <span role="status" aria-live="polite">
-          {label}
-        </span>
-        <ArrowDown className="size-2.5" aria-hidden="true" />
-      </summary>
-      <dl>
-        <dt>API</dt>
-        <dd>{connection.state === "connected" ? connection.data.status : "unavailable"}</dd>
-        <dt>Database</dt>
-        <dd>{connection.state === "connected" ? connection.data.database : "unavailable"}</dd>
-      </dl>
-      {connection.state === "error" ? (
-        <p className="mt-3 max-w-sm text-xs leading-relaxed">
-          The API or database is unavailable. Check service logs, apply migrations, then try again.
-        </p>
-      ) : null}
-      <Button
-        variant="outline"
-        size="sm"
-        className="mt-3"
-        disabled={connection.state === "loading"}
-        onClick={refreshStatus}
+    <div className="max-w-full">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls="system-status-details"
+        className="flex items-center gap-2 rounded-sm text-xs text-muted-foreground transition-colors hover:text-foreground"
+        aria-live="polite"
+        onClick={() => setOpen((value) => !value)}
       >
-        {connection.state === "loading" ? "Checking…" : "Check connection"}
-      </Button>
-    </details>
+        <span className={`status-dot ${connection.state}`} aria-hidden="true" />
+        {label}
+        <ChevronDown
+          className={`size-3 transition-transform ${open ? "rotate-180" : ""}`}
+          aria-hidden="true"
+        />
+      </button>
+      {open ? (
+        <div id="system-status-details" className="pt-3">
+          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs capitalize">
+            <dt className="text-muted-foreground">API</dt>
+            <dd>{connection.state === "connected" ? connection.data.status : "unavailable"}</dd>
+            <dt className="text-muted-foreground">Database</dt>
+            <dd>{connection.state === "connected" ? connection.data.database : "unavailable"}</dd>
+          </dl>
+          {connection.state === "error" ? (
+            <p className="mt-3 max-w-sm text-xs leading-relaxed">
+              The API or database is unavailable. Check service logs, apply migrations, then try
+              again.
+            </p>
+          ) : null}
+          <Button
+            variant="outline"
+            size="sm"
+            className="mt-3"
+            disabled={connection.state === "loading"}
+            onClick={refreshStatus}
+          >
+            {connection.state === "loading" ? "Checking…" : "Check connection"}
+          </Button>
+        </div>
+      ) : null}
+    </div>
   );
 }
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <RegistryProvider>
-      <TooltipProvider>
-        <ThemeController />
-        <App />
-      </TooltipProvider>
+      <ThemeController />
+      <App />
     </RegistryProvider>
   </StrictMode>,
 );

@@ -2,7 +2,8 @@ import { useState } from "react";
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { logoutAllAtom, revokeSessionAtom, sessionsAtom } from "./auth-atoms.ts";
 import { resultProblem } from "./auth-messages.ts";
-import { ConfirmAction, PageHeader, ProblemNote, formatTime, muted } from "./ui.tsx";
+import { PageHeader, ProblemNote, formatTime, muted } from "./ui.tsx";
+import { ConfirmAction } from "./workspace-ui.tsx";
 import { Button } from "./components/ui/button.tsx";
 
 export function AccountSettings() {
