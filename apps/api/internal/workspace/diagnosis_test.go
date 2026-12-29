@@ -79,7 +79,9 @@ func TestDiagnosisToleratesWrappingButNotInvention(t *testing.T) {
 		return []byte("\x01DIAGNOSIS:" + base64.StdEncoding.EncodeToString([]byte(body)) + ":END\n\x03\x00")
 	}
 	for name, body := range map[string]string{
-		"plain":        valid,
+		"plain":                valid,
+		"braces in commentary": "The {amount} placeholder failed.\n```json\n" + valid + "\n```\nCheck {discount}.",
+
 		"json fence":   "```json\n" + valid + "\n```",
 		"bare fence":   "```\n" + valid + "\n```",
 		"with preface": "Here is the report:\n" + valid + "\nLet me know if you need more.",
@@ -89,22 +91,24 @@ func TestDiagnosisToleratesWrappingButNotInvention(t *testing.T) {
 		}
 	}
 	for name, body := range map[string]string{
-		"empty":             "",
-		"prose only":        "I could not determine the cause.",
-		"two objects":       valid + valid,
-		"blank line cited":  strings.Replace(valid, `"line":1`, `"line":2`, 1),
-		"line zero":         strings.Replace(valid, `"line":1`, `"line":0`, 1),
-		"negative line":     strings.Replace(valid, `"line":1`, `"line":-3`, 1),
-		"line past the end": strings.Replace(valid, `"line":1`, `"line":4`, 1),
-		"fabricated file":   strings.Replace(valid, "main.go", "payments/refund.go", 1),
-		"no evidence":       strings.Replace(valid, `["an error"]`, `[]`, 1),
-		"empty hypothesis":  strings.Replace(valid, "check parser", "", 1),
-		"confidence":        strings.Replace(valid, `"low"`, `"certain"`, 1),
-		"missing key":       strings.Replace(valid, `,"fix":"unknown"`, "", 1),
-		"extra key":         strings.Replace(valid, `"steps":[]`, `"steps":[],"ran_tests":true`, 1),
-		"eleven evidence":   strings.Replace(valid, `["an error"]`, `["a","b","c","d","e","f","g","h","i","j","k"]`, 1),
-		"oversized field":   strings.Replace(valid, "check parser", strings.Repeat("x", 4001), 1),
-		"null references":   strings.Replace(valid, `[{"path":"main.go","line":1}]`, "null", 1),
+		"empty":                       "",
+		"prose only":                  "I could not determine the cause.",
+		"two objects":                 valid + valid,
+		"second object outside fence": "```json\n" + valid + "\n```\n" + valid,
+		"two fences":                  "```json\n" + valid + "\n```\n```json\n" + valid + "\n```",
+		"blank line cited":            strings.Replace(valid, `"line":1`, `"line":2`, 1),
+		"line zero":                   strings.Replace(valid, `"line":1`, `"line":0`, 1),
+		"negative line":               strings.Replace(valid, `"line":1`, `"line":-3`, 1),
+		"line past the end":           strings.Replace(valid, `"line":1`, `"line":4`, 1),
+		"fabricated file":             strings.Replace(valid, "main.go", "payments/refund.go", 1),
+		"no evidence":                 strings.Replace(valid, `["an error"]`, `[]`, 1),
+		"empty hypothesis":            strings.Replace(valid, "check parser", "", 1),
+		"confidence":                  strings.Replace(valid, `"low"`, `"certain"`, 1),
+		"missing key":                 strings.Replace(valid, `,"fix":"unknown"`, "", 1),
+		"extra key":                   strings.Replace(valid, `"steps":[]`, `"steps":[],"ran_tests":true`, 1),
+		"eleven evidence":             strings.Replace(valid, `["an error"]`, `["a","b","c","d","e","f","g","h","i","j","k"]`, 1),
+		"oversized field":             strings.Replace(valid, "check parser", strings.Repeat("x", 4001), 1),
+		"null references":             strings.Replace(valid, `[{"path":"main.go","line":1}]`, "null", 1),
 	} {
 		if _, err := decodeDiagnosis(frame(body), files); err == nil {
 			t.Errorf("%s accepted", name)
