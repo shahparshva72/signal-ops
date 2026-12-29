@@ -58,3 +58,16 @@ func TestDirectRerankRejectsStoredGateway(t *testing.T) {
 		t.Fatal("accepted gateway URL")
 	}
 }
+
+func TestEvidenceBudgetPreservesCurrentCode(t *testing.T) {
+	in := incident{Title: "checkout", Files: map[string]string{"main.go": "package main"}}
+	baseline, err := in.prompt(16384)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.Matches = []signalEvidence{{Title: strings.Repeat("中", 240)}}
+	got, err := in.prompt(len(baseline))
+	if err != nil || got != baseline || len(in.Matches) != 0 {
+		t.Fatal("optional signal displaced current evidence")
+	}
+}

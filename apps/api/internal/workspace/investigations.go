@@ -14,6 +14,7 @@ import (
 )
 
 type investigationSettings struct {
+	Gather       bool   `json:"gather"`
 	ExaGateway   string `json:"exa_gateway"`
 	ExaQuery     string `json:"exa_query"`
 	Watch        string `json:"watch"`
@@ -143,7 +144,7 @@ func (h *Handler) investigations(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 			result = map[string]string{"id": id}
-			return auditEvent(ctx, tx, j.workspace, j.user, "investigation_settings_updated", map[string]any{"repository_id": j.repo, "daily": input.Daily, "watch": input.Watch})
+			return auditEvent(ctx, tx, j.workspace, j.user, "investigation_settings_updated", map[string]any{"repository_id": j.repo, "daily": input.Daily, "watch": input.Watch, "gather": input.Gather})
 		}
 		p, err := h.settingsFor(j, raw)
 		if err != nil {

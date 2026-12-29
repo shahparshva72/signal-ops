@@ -25,6 +25,29 @@ function Report({ run, repo, head }: { run: View["history"][number]; repo: strin
       {run.failure ? <p role="alert">{failures[run.failure] ?? "Investigation failed."}</p> : null}
       {report ? (
         <>
+          {report.gather ? (
+            <section className="space-y-2">
+              <h5 className="font-semibold">Evidence from other sources</h5>
+              <p className={muted}>
+                {report.gather.found === 0
+                  ? "No matching signals within 30 minutes."
+                  : report.gather.supplied.length +
+                    " of " +
+                    report.gather.found +
+                    " matches supplied to Claude. These incidents remain separate."}
+              </p>
+              <ul className="space-y-2">
+                {report.gather.supplied.map((item) => (
+                  <li key={item.id} className="border-l-2 border-emerald-700 pl-3">
+                    <p className="break-words">{item.title}</p>
+                    <p className={muted}>
+                      {item.reason} · {item.provider} · {formatTime(item.observed_at)}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
           {report.recall ? (
             <section>
               <h5 className="font-semibold">
@@ -315,6 +338,18 @@ export function InvestigationPanel({ scope, repo }: { scope: string; repo: strin
                 <input type="checkbox" name="enabled" defaultChecked={p.enabled} /> Enable AI for{" "}
                 {repo}
               </label>
+              <fieldset className="min-w-0 space-y-2 rounded border p-3">
+                <legend>Signal evidence</legend>
+                <label>
+                  <input type="checkbox" name="gather" defaultChecked={p.gather} /> Gather evidence
+                  from other sources
+                </label>
+                <p className={muted}>
+                  For manual and automatic runs, send Claude up to three matching signal summaries
+                  from separate incidents in this repository and environment within 30 minutes. Uses
+                  stored signals only.
+                </p>
+              </fieldset>
               <fieldset className="min-w-0 space-y-2 rounded border p-3">
                 <legend>Exa search via Fly Sprites · optional</legend>
                 <p className={muted}>
