@@ -339,3 +339,23 @@ func TestPromptNumbersEveryLine(t *testing.T) {
 }
 
 func (h *Handler) ScanTestWatch(ctx context.Context) error { return h.scanWatch(ctx) }
+
+func TestObservationAttribution(t *testing.T) {
+	const valid = `{"evidence":["timeout"],"hypothesis":"unknown","confidence":"low","steps":[],"fix":"unknown","references":[{"path":"a","line":1,"observation":1}],"signal_citations":[{"observation":1,"id":"mcp-1"}]}`
+	decode := func(body string, supplied ...signalEvidence) error {
+		_, err := decodeDiagnosis([]byte("DIAGNOSIS:"+base64.StdEncoding.EncodeToString([]byte(body))+":END"), map[string]string{"a": "timeout()"}, supplied...)
+		return err
+	}
+	item := signalEvidence{ID: "mcp-1"}
+	if err := decode(valid, item); err != nil {
+		t.Fatal(err)
+	}
+	if decode(valid) == nil {
+		t.Fatal("accepted signal omitted from prompt")
+	}
+	for _, bad := range []string{strings.Replace(valid, "mcp-1", "mcp-2", 1), strings.Replace(valid, `"observation":1`, `"observation":0`, 1), strings.Replace(valid, `"observation":1,"id"`, `"observation":2,"id"`, 1)} {
+		if decode(bad, item) == nil {
+			t.Fatal("accepted invalid attribution")
+		}
+	}
+}

@@ -63,3 +63,27 @@ test("drafts encode awkward paths and survive sparse or hostile reports", () => 
   assert.equal(Array.from(long.title).length, 120);
   assert.ok(!long.title.includes("\uFFFD") && long.body.endsWith("org/service @ abc"));
 });
+
+test("drafts keep numbered source links without copying private signal metadata", () => {
+  const report = {
+    ...run.report!,
+    references: [{ path: "a.go", line: 9, observation: 1 }],
+    signal_citations: [{ id: "mcp-1", observation: 1 }],
+    gather: {
+      found: 1,
+      supplied: [
+        {
+          id: "mcp-1",
+          title: "private alert",
+          provider: "internal",
+          observed_at: "2026-01-01",
+          reason: "same trace",
+        },
+      ],
+    },
+  };
+  const draft = issueDraft({ ...run, report }, "org/service")!;
+  assert.ok(draft.body.includes("1. Timeout on payment"));
+  assert.ok(draft.body.includes("Observation 1 · https://github.com/org/service/blob/abc/a.go#L9"));
+  assert.doesNotMatch(draft.body, /private alert|mcp-1|internal/);
+});
