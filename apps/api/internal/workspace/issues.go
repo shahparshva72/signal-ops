@@ -51,6 +51,7 @@ const publicationScope = `workspace_id=$1 AND repository_id=$2 AND subject=$3 AN
 type issueTarget struct {
 	analysisJob
 	subject, name string
+	automation    []byte
 }
 
 // Check live repository access before taking any database locks.
@@ -118,16 +119,24 @@ func (h *Handler) publishIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	db := h.service.store.db
 	j := issueTarget{analysisJob: analysisJob{workspace: m.WorkspaceID, user: m.UserID, id: run}}
-	token, err := h.checkIssueAccess(ctx, &j)
+	link, status, err := h.sendIssue(ctx, j, input)
 	if err != nil {
 		h.writeError(w, err)
 		return
 	}
+	respond.JSON(w, status, map[string]string{"url": link})
+}
+
+func (h *Handler) sendIssue(ctx context.Context, j issueTarget, input issueRequest) (string, int, error) {
+	db := h.service.store.db
+	run := j.id
+	token, err := h.checkIssueAccess(ctx, &j)
+	if err != nil {
+		return "", 0, err
+	}
 	if input.Provider == "github" && input.Destination != j.name {
-		h.writeError(w, ErrRepositoryInaccessible)
-		return
+		return "", 0, ErrRepositoryInaccessible
 	}
 	if input.Provider == "linear" {
 		input.Destination = strings.ToLower(input.Destination)
@@ -139,6 +148,21 @@ func (h *Handler) publishIssue(w http.ResponseWriter, r *http.Request) {
 	err = pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 		if err := j.authorizeIssue(ctx, tx); err != nil {
 			return err
+		}
+		if j.automation != nil {
+			var allowed bool
+			err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM workspace_repositories r
+ JOIN investigations i ON i.workspace_id=r.workspace_id
+ JOIN signals e ON e.workspace_id=i.workspace_id AND e.id=i.signal_id AND e.incident_id=i.incident_id
+ JOIN signal_sources s ON s.workspace_id=e.workspace_id AND s.id=e.source_id AND s.repository_id=r.github_repository_id
+ WHERE r.workspace_id=$1 AND r.github_repository_id=$2 AND r.watch_user=$3 AND r.investigation_settings=$4
+ AND i.id=$5 AND i.automatic AND s.kind='sentry' AND e.severity IN ('error','critical'))`, j.workspace, j.repo, j.user, j.automation, run).Scan(&allowed)
+			if err != nil {
+				return err
+			}
+			if !allowed {
+				return ErrRepositoryInaccessible
+			}
 		}
 		tag, err := tx.Exec(ctx, `INSERT INTO issue_publications(workspace_id,repository_id,subject,provider,destination,requested_by,investigation_id)
  SELECT $1,$2,$3,$4,$5,$6,$7 WHERE NOT EXISTS (SELECT 1 FROM issue_publications WHERE `+publicationScope+`) ON CONFLICT DO NOTHING`, append(args, j.user, run)...)
@@ -155,17 +179,14 @@ func (h *Handler) publishIssue(w http.ResponseWriter, r *http.Request) {
 		return auditEvent(ctx, tx, j.workspace, j.user, "issue_requested", map[string]any{"provider": input.Provider, "run": run})
 	})
 	if err != nil {
-		h.writeError(w, err)
-		return
+		return "", 0, err
 	}
 	if link != "" {
-		respond.JSON(w, 200, map[string]string{"url": link})
-		return
+		return link, 200, nil
 	}
 	link, rejected := input.create(ctx, h.auth.GitHub.HTTP, h.auth.GitHub.APIBase, token)
 	if !rejected && link == "" {
-		respond.Error(w, 502, "issue_uncertain")
-		return
+		return "", 0, &Error{502, "issue_uncertain"}
 	}
 	cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -200,15 +221,14 @@ func (h *Handler) publishIssue(w http.ResponseWriter, r *http.Request) {
 	})
 	if rejected {
 		// A failed cleanup leaves the reservation; the next attempt reports it.
-		respond.Error(w, 422, "issue_rejected")
-		return
+		return "", 0, &Error{422, "issue_rejected"}
 	}
 	if err != nil {
 		// The ticket exists. Hand over its link even though it could not be saved;
 		// the reservation stays and keeps blocking another create.
 		slog.Error("published issue was not recorded", "workspace", j.workspace, "run", run, "provider", input.Provider)
 	}
-	respond.JSON(w, 201, map[string]string{"url": link})
+	return link, 201, nil
 }
 
 func (in issueRequest) create(ctx context.Context, client *http.Client, base, token string) (string, bool) {

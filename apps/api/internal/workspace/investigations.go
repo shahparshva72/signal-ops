@@ -14,6 +14,7 @@ import (
 )
 
 type investigationSettings struct {
+	LinearTeam   string `json:"linear_team,omitempty"`
 	MCPSeconds   int    `json:"mcp_seconds"`
 	Gather       bool   `json:"gather"`
 	ExaGateway   string `json:"exa_gateway"`
@@ -74,7 +75,8 @@ func (h *Handler) investigations(w http.ResponseWriter, r *http.Request) {
 	}
 	var input struct {
 		investigationSettings
-		Recall *memoryPreference `json:"recall"`
+		LinearKey string            `json:"linear_key"`
+		Recall    *memoryPreference `json:"recall"`
 	}
 	if r.Method == http.MethodPut {
 		if !decodeBody(w, r, &input) {
@@ -128,7 +130,13 @@ func (h *Handler) investigations(w http.ResponseWriter, r *http.Request) {
 				result = map[string]string{"id": id}
 				return auditEvent(ctx, tx, j.workspace, j.user, "incident_memory_updated", map[string]any{"repository_id": j.repo, "mode": input.Recall.Mode})
 			}
-			body, err := json.Marshal(input.investigationSettings)
+			if input.LinearTeam != "" && (input.Watch == "" || !uuidPattern.MatchString(input.LinearTeam) || len(strings.TrimSpace(input.LinearKey)) < 10 || len(input.LinearKey) > 512 || strings.ContainsAny(input.LinearKey, "\r\n")) {
+				return &Error{400, "issue_invalid"}
+			}
+			if input.LinearTeam == "" {
+				input.LinearKey = ""
+			}
+			body, err := json.Marshal(input)
 			if err != nil {
 				return err
 			}

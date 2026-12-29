@@ -481,8 +481,8 @@ export function InvestigationPanel({ scope, repo }: { scope: string; repo: strin
               </label>
               <p className={muted}>
                 With AI enabled, saving starts monitoring new open incidents under your GitHub
-                account. Runs use the shared daily budget. Only you can read your reports.
-                Publishing requires approval.
+                account. Runs use the shared daily budget. Only you can read your reports. Manual
+                runs require publication approval.
               </p>
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="grid gap-1">
@@ -532,6 +532,26 @@ export function InvestigationPanel({ scope, repo }: { scope: string; repo: strin
                   />
                 </label>
               </div>
+              <fieldset className="grid gap-2">
+                <legend>Automatic Linear issues for Sentry</legend>
+                <p className={muted}>
+                  With monitoring on, send completed automatic Sentry reports and source references
+                  to this team. Leave both fields blank to turn off. Re-enter the key on each save.
+                </p>
+                <label>
+                  Linear team UUID
+                  <input className={field} name="linear_team" defaultValue={p.linear_team ?? ""} />
+                </label>
+                <label>
+                  Linear API key (stored encrypted)
+                  <input
+                    className={field}
+                    type="password"
+                    name="linear_key"
+                    autoComplete="new-password"
+                  />
+                </label>
+              </fieldset>
               <label className="grid gap-1">
                 Product context
                 <textarea
