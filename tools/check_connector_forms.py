@@ -355,6 +355,7 @@ with sync_playwright() as p:
             timeline=[dict(stage="Read-only MCP", detail="alerts · completed", at="2026-12-28T12:00:01Z")],
             report=dict(
                 gather=dict(found=1,supplied=[dict(id="s",provider="grafana",observed_at="2026-12-28T12:00:00Z",title="Pool capacity exhausted",reason="Same trace")]),
+                recall=dict(mode="unavailable", sources=[]),
                 hypothesis="Database timeout",
                 confidence="low",
                 steps=["Start checkout"],
@@ -366,6 +367,7 @@ with sync_playwright() as p:
         )
         page.get_by_text("Refresh history").click()
         page.get_by_text("Database timeout",exact=True).wait_for()
+        page.get_by_text("Incident memory · Lookup unavailable", exact=True).wait_for()
         page.get_by_text("Pool capacity exhausted",exact=True).wait_for()
         fact = page.get_by_role("listitem").filter(has_text="Three deliveries").first
         fact.get_by_text("main.go:2").wait_for()

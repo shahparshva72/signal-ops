@@ -17,7 +17,7 @@ const Report = Schema.Struct({
   ),
   recall: Schema.optional(
     Schema.Struct({
-      mode: Schema.Literals(["local", "sprites", "pinecone", "fallback"]),
+      mode: Schema.Literals(["local", "sprites", "pinecone", "fallback", "unavailable"]),
       sources: Schema.Array(
         Schema.Struct({ id: Schema.String, title: Schema.String, commit: Schema.String }),
       ),

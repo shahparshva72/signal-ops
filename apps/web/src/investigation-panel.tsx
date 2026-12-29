@@ -149,13 +149,15 @@ function Report({ run, repo, head }: { run: View["history"][number]; repo: strin
             <section>
               <h5 className="font-semibold">
                 Incident memory ·{" "}
-                {report.recall.mode === "fallback"
-                  ? "Local (Pinecone unavailable)"
-                  : report.recall.mode === "local"
-                    ? "Local"
-                    : report.recall.mode === "sprites"
-                      ? "Pinecone via Sprites"
-                      : "Pinecone direct"}
+                {report.recall.mode === "unavailable"
+                  ? "Lookup unavailable"
+                  : report.recall.mode === "fallback"
+                    ? "Local (Pinecone unavailable)"
+                    : report.recall.mode === "local"
+                      ? "Local"
+                      : report.recall.mode === "sprites"
+                        ? "Pinecone via Sprites"
+                        : "Pinecone direct"}
               </h5>
               {report.recall.sources.length ? (
                 <>
