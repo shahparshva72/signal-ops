@@ -292,5 +292,8 @@ func (h *Handler) runInvestigation(parent context.Context, j investigationJob) (
 	if err != nil {
 		return "save_failed"
 	}
+	if p.LinearTeam != "" {
+		h.publishSentryReport(parent, j, p.LinearTeam, report)
+	}
 	return ""
 }

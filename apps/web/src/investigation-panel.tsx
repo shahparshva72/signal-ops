@@ -522,8 +522,8 @@ export function InvestigationPanel({ scope, repo }: { scope: string; repo: strin
               </label>
               <p className={formHint}>
                 With AI enabled, saving starts monitoring new open incidents under your GitHub
-                account. Runs use the shared daily budget. Only you can read your reports.
-                Publishing requires approval.
+                account. Runs use the shared daily budget. Only you can read your reports. Manual
+                runs require publication approval.
               </p>
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className={fieldLabel}>
@@ -570,6 +570,25 @@ export function InvestigationPanel({ scope, repo }: { scope: string; repo: strin
                   />
                 </label>
               </div>
+              <fieldset className="min-w-0 space-y-3 rounded-md border bg-muted/20 p-3">
+                <legend className="px-1 text-xs font-semibold">
+                  Automatic Linear issues for Sentry
+                </legend>
+                <p className={formHint}>
+                  With monitoring on, send completed automatic Sentry reports and source references
+                  to this team. Leave both fields blank to turn off. Re-enter the key on each save.
+                </p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className={fieldLabel}>
+                    Linear team UUID
+                    <Input name="linear_team" defaultValue={p.linear_team ?? ""} />
+                  </label>
+                  <label className={fieldLabel}>
+                    Linear API key (stored encrypted)
+                    <Input type="password" name="linear_key" autoComplete="new-password" />
+                  </label>
+                </div>
+              </fieldset>
               <label className={fieldLabel}>
                 Product context
                 <Textarea name="product" maxLength={4000} defaultValue={p.product} />

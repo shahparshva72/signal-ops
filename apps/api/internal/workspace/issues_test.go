@@ -114,3 +114,53 @@ func TestIssuePublication(t *testing.T) {
 		t.Fatal("revoked", r.Code)
 	}
 }
+
+func TestAutomaticSentryLinear(t *testing.T) {
+	h, worker, owner, ws, url := enabledInvestigation(t, 10)
+	ctx := context.Background()
+	db := worker.TestDatabase()
+	config := strings.Replace(settings, `"daily":2`, `"daily":2,"watch":"error","linear_key":"dummy-private","linear_team":"12345678-abcd-1234-5678-123456789012"`, 1)
+	if r := owner.request("PUT", url, config); r.Code != 200 {
+		t.Fatal(r.Code)
+	}
+	if strings.Contains(owner.request("GET", url, "").Body.String(), "dummy-private") {
+		t.Fatal("key exposed")
+	}
+	for _, q := range []string{
+		`UPDATE workspace_members SET joined_at=now()-interval '2 hours' WHERE workspace_id=$1`,
+		`UPDATE workspace_repositories SET watch_since=now()-interval '1 hour' WHERE workspace_id=$1`,
+		`UPDATE signal_sources SET kind='sentry' WHERE workspace_id=$1`,
+		`WITH i AS (INSERT INTO incidents(workspace_id) VALUES($1) RETURNING id) UPDATE signals SET incident_id=i.id,severity='error' FROM i WHERE workspace_id=$1`,
+	} {
+		if _, err := db.Exec(ctx, q, ws); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var calls atomic.Int32
+	client := h.auth.GitHub.HTTP
+	original := client.Transport
+	if original == nil {
+		original = http.DefaultTransport
+	}
+	client.Transport = issueTransport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host != "api.linear.app" {
+			return original.RoundTrip(r)
+		}
+		calls.Add(1)
+		b, _ := io.ReadAll(r.Body)
+		if r.Header.Get("Authorization") != "dummy-private" || !strings.Contains(string(b), "Suggested fix") {
+			t.Error("invalid publication")
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"data":{"issueCreate":{"success":true,"issue":{"url":"https://linear.app/example/issue/OPS-1"}}}}`)), Header: http.Header{}}, nil
+	})
+	if err := worker.ScanTestWatch(ctx); err != nil {
+		t.Fatal(err)
+	}
+	process(t, worker, &scriptedAgent{})
+	if err := worker.ScanTestWatch(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if calls.Load() != 1 {
+		t.Fatal("expected one automatic publication", calls.Load())
+	}
+}
