@@ -62,6 +62,7 @@ type investigationView struct {
 		Product string
 	}
 	History []struct {
+		Timeline   []struct{ Stage, Detail string }
 		Automatic  bool
 		ID, Status string
 		Failure    *string
@@ -148,6 +149,18 @@ func TestInvestigationFailuresAreSafeAndRetryable(t *testing.T) {
 		if last.Status != "failed" || last.Failure == nil || *last.Failure != tc.want || string(last.Report) != "null" {
 			t.Fatalf("%s: got %s/%v", tc.name, last.Status, last.Failure)
 		}
+		if tc.want == "invalid_report" {
+			if len(last.Timeline) == 0 {
+				t.Fatal("missing validation reason")
+			}
+			stage := last.Timeline[len(last.Timeline)-1]
+			if stage.Stage != "Report validation" || stage.Detail == "" {
+				t.Fatalf("%s: missing safe validation detail", tc.name)
+			}
+			if tc.name == "invalid line" && !strings.Contains(stage.Detail, "Source citation") {
+				t.Fatal("wrong rejection category")
+			}
+		}
 		if view.Used != i+1 {
 			t.Fatalf("%s: failed runs must count toward the budget: used=%d", tc.name, view.Used)
 		}
@@ -156,11 +169,13 @@ func TestInvestigationFailuresAreSafeAndRetryable(t *testing.T) {
 	if err := worker.TestDatabase().QueryRow(context.Background(), `SELECT count(*) FROM investigations WHERE failure LIKE '%CANARY%' OR report::text LIKE '%CANARY%' OR settings IS NOT NULL`).Scan(&leaked); err != nil || leaked != 0 {
 		t.Fatal("failure text or settings persisted", leaked, err)
 	}
-	// A good run afterwards completes exactly once.
+	// A wrapped valid report after a rejection completes exactly once.
 	if r := owner.request("POST", url, ""); r.Code != 202 {
 		t.Fatal(r.Code)
 	}
-	agent := &scriptedAgent{}
+	agent := &scriptedAgent{run: func(context.Context, string) ([]byte, error) {
+		return framed("Checking {amount}\n```json\n" + goodReport + "\n```"), nil
+	}}
 	process(t, worker, agent)
 	_ = worker.ProcessTestInvestigation(context.Background(), agent)
 	view := viewOf(t, owner, url)

@@ -222,9 +222,18 @@ func (h *Handler) runInvestigation(parent context.Context, j investigationJob) (
 	if err := record("Diagnosis started", p.Model); err != nil {
 		return "settings_changed"
 	}
-	report, reason := h.diagnose(ctx, p, &in, archive)
+	output, reason := h.generateDiagnosis(ctx, p, &in, archive)
 	if reason != "" {
 		return reason
+	}
+	report, err := decodeDiagnosis(output, in.Files, in.Matches...)
+	if err != nil {
+		if problem, ok := err.(reportProblem); ok {
+			if err := record("Report validation", problem.Error()); err != nil {
+				return "settings_changed"
+			}
+		}
+		return "invalid_report"
 	}
 	if p.Gather || p.MCPSeconds > 0 || mode != "off" || p.ExaGateway != "" {
 		var fields map[string]json.RawMessage
