@@ -5,26 +5,28 @@
 The Go API owns authorization, job admission and report validation. Each Sprite has a specific job. The diagram follows a live investigation after repository analysis. Dotted lines mark optional evidence paths.
 
 ```mermaid
+%% Keep labels short and explicitly wrapped: GitHub's Mermaid renderer can
+%% clip long, single-line text inside its fixed-size SVG node boxes.
 flowchart TD
-    Alerts["Webhooks and signals"] --> API
-    UI["Engineer · React and Effect"] --> API["Go API · authorization"]
-    API --> DB[("PostgreSQL · incidents and jobs")]
-    DB --> Worker["Worker · access and budget"]
+    Alerts["Webhooks<br/>and signals"] --> API
+    UI["Engineer UI<br/>React and Effect"] --> API["Go API<br/>authorization"]
+    API --> DB[("PostgreSQL<br/>incidents and jobs")]
+    DB --> Worker["Worker<br/>access and budget"]
     Worker -->|Pinned snapshot| GitHub["GitHub App"]
-    Worker -.-> MCP["MCP Sprite · read only"]
-    Worker -.-> Search["Search Sprite · query"]
-    Worker -.-> Recall["Memory Sprite · titles"]
-    Search -.-> Exa["Fly connector · Exa"]
-    Recall -.-> Pinecone["Fly connector · Pinecone"]
-    GitHub --> Context["Bounded evidence selection"]
+    Worker -.-> MCP["MCP Sprite<br/>read only"]
+    Worker -.-> Search["Search Sprite<br/>query"]
+    Worker -.-> Recall["Memory Sprite<br/>titles"]
+    Search -.-> Exa["Fly connector<br/>Exa"]
+    Recall -.-> Pinecone["Fly connector<br/>Pinecone"]
+    GitHub --> Context["Bounded evidence<br/>selection"]
     MCP -.-> Context
     Exa -.-> Context
     Pinecone -.-> Context
-    Context --> Agent["Claude Code on a Sprite"]
-    Agent --> Validate["Go worker · check citations and access"]
-    Validate --> Reports[("PostgreSQL · timeline and report")]
-    Reports -->|Authorized API read| Review["Engineer reviews report and draft"]
-    Review -->|Explicit approval via API| Issue["GitHub or Linear issue"]
+    Context --> Agent["Claude Code<br/>on a Sprite"]
+    Agent --> Validate["Go worker<br/>check citations<br/>and access"]
+    Validate --> Reports[("PostgreSQL<br/>timeline and report")]
+    Reports -->|Authorized API read| Review["Engineer reviews<br/>report and draft"]
+    Review -->|Explicit approval via API| Issue["GitHub or Linear<br/>issue"]
     classDef sprite fill:#133b32,color:#fff,stroke:#468774
     class MCP,Search,Recall,Agent sprite
 ```
