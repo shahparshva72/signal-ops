@@ -28,6 +28,7 @@ const Report = Schema.Struct({
     Schema.NullOr(Schema.Array(Schema.Struct({ title: Schema.String, url: Schema.String }))),
   ),
   evidence: Schema.Array(Schema.String),
+  title: Schema.optional(Schema.String),
   hypothesis: Schema.String,
   confidence: Schema.Literals(["low", "medium", "high"]),
   steps: Schema.Array(Schema.String),
@@ -64,6 +65,7 @@ export const InvestigationView = Schema.Struct({
     gather: Schema.optional(Schema.Boolean),
     exa_gateway: Schema.String,
     exa_query: Schema.String,
+    linear_all: Schema.optional(Schema.Boolean),
     linear_team: Schema.optional(Schema.String),
     watch: Schema.Literals(["", "critical", "error"]),
     model: Schema.Literals(["haiku", "sonnet", "opus"]),
@@ -157,6 +159,7 @@ export function settingsInput(form: FormData) {
     exa_query: String(form.get("exa_query") ?? "").trim(),
     ...(form.get("linear_team")
       ? {
+          linear_all: form.has("linear_all"),
           linear_team: String(form.get("linear_team")).trim(),
           linear_key: String(form.get("linear_key") ?? "").trim(),
         }

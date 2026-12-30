@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -44,6 +45,9 @@ func sentry(project string, body []byte) ([]Event, error) {
 	if issue.Error == "" {
 		issue.Error = issue.Details.Type
 	}
+	if payload.Action == "resolved" || payload.Action == "ignored" || payload.Action == "assigned" {
+		issue.Level = "info"
+	}
 	return []Event{{ID: digest(body), Title: payload.Action + " · " + issue.Title, Severity: issue.Level, Fingerprint: issue.ID.String(), Metadata: issue.Metadata}}, nil
 }
 
@@ -69,8 +73,14 @@ func grafana(_ string, body []byte) ([]Event, error) {
 		if a.Fingerprint == "" || a.StartsAt == "" || title == "" {
 			return nil, invalid
 		}
+		level := a.Labels["severity"]
+		if a.Status == "resolved" {
+			level = "info"
+		} else if a.Status == "firing" && level == "" {
+			level = logSeverity(title)
+		}
 		id := a.Fingerprint + ":" + a.StartsAt + ":" + a.Status
-		events = append(events, Event{ID: id, Title: a.Status + " · " + title, Severity: a.Labels["severity"], Fingerprint: a.Fingerprint, Metadata: labels(a.Labels), Timestamp: eventTime(a.StartsAt)})
+		events = append(events, Event{ID: id, Title: a.Status + " · " + title, Severity: level, Fingerprint: a.Fingerprint, Metadata: labels(a.Labels), Timestamp: eventTime(a.StartsAt)})
 	}
 	return events, nil
 }
@@ -142,6 +152,8 @@ func logs(_ string, body []byte) ([]Event, error) {
 					level = "error"
 				case record.SeverityNumber >= 13:
 					level = "warning"
+				case record.SeverityNumber == 0 && level == "":
+					level = logSeverity(record.Body.StringValue)
 				}
 				meta := Metadata{Trace: record.TraceID}
 				for _, kv := range append(resource.Resource.Attributes, record.Attributes...) {
@@ -159,6 +171,9 @@ func logs(_ string, body []byte) ([]Event, error) {
 						meta.Error = v
 					}
 				}
+				if level == "" && record.SeverityNumber == 0 && meta.Error != "" {
+					level = "error"
+				}
 				var timestamp string
 				if ns, err := strconv.ParseInt(record.TimeUnixNano.String(), 10, 64); err == nil && ns > 0 {
 					timestamp = time.Unix(0, ns).UTC().Format(time.RFC3339Nano)
@@ -173,4 +188,20 @@ func logs(_ string, body []byte) ([]Event, error) {
 type otelAttribute struct {
 	Key   string
 	Value struct{ StringValue string }
+}
+
+// Infer severity only for unlabelled log records. Do not match ordinary prose
+// such as "error rate recovered" or "no errors".
+var panicLog = regexp.MustCompile(`(?i)^\s*(?:panic:|fatal:|fatal error:|\[fatal\])`)
+var errorLog = regexp.MustCompile(`(?i)(?:^\s*(?:error:|\[error\]|unhandled exception\b|uncaught \w*error\b|traceback \(most recent call last\))|\blevel=(?:err|error)\b|\bHTTP(?:/[0-9.]+)? 5[0-9]{2}\b)`)
+
+func logSeverity(message string) string {
+	switch {
+	case panicLog.MatchString(message):
+		return "critical"
+	case errorLog.MatchString(message):
+		return "error"
+	default:
+		return ""
+	}
 }

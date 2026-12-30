@@ -571,13 +571,16 @@ export function InvestigationPanel({ scope, repo }: { scope: string; repo: strin
                 </label>
               </div>
               <fieldset className="min-w-0 space-y-3 rounded-md border bg-muted/20 p-3">
-                <legend className="px-1 text-xs font-semibold">
-                  Automatic Linear issues for Sentry
-                </legend>
+                <legend className="px-1 text-xs font-semibold">Automatic Linear issues</legend>
                 <p className={formHint}>
-                  With monitoring on, send completed automatic Sentry reports and source references
-                  to this team. Leave both fields blank to turn off. Re-enter the key on each save.
+                  With monitoring on, send automatic Sentry reports and source references to this
+                  team. Leave both fields blank to turn off. Re-enter the key on each save.
                 </p>
+                <label className="flex items-start gap-2 text-xs">
+                  <input type="checkbox" name="linear_all" defaultChecked={p.linear_all ?? false} />
+                  Include all monitored sources on this repository, including Grafana, OpenTelemetry
+                  and MCP
+                </label>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <label className={fieldLabel}>
                     Linear team UUID
