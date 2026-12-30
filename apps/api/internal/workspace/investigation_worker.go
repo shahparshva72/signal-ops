@@ -58,7 +58,7 @@ func (h *Handler) processInvestigation(ctx context.Context) error {
 }
 
 // Only normalized fields from the same repository enter model context.
-func (j investigationJob) load(ctx context.Context, tx pgx.Tx, in *incident) error {
+func (j investigationJob) load(ctx context.Context, tx pgx.Tx, in *incident, crossSource bool) error {
 	if err := j.authorize(ctx, tx); err != nil {
 		return err
 	}
@@ -71,13 +71,17 @@ func (j investigationJob) load(ctx context.Context, tx pgx.Tx, in *incident) err
  FROM signals other JOIN signal_sources src ON src.workspace_id=other.workspace_id AND src.id=other.source_id
  WHERE other.workspace_id=i.workspace_id AND src.repository_id=a.github_repository_id AND other.id<>e.id
  AND ((i.incident_id IS NULL AND other.last_seen BETWEEN e.last_seen-interval '24 hours' AND e.last_seen+interval '24 hours')
- OR other.incident_id=i.incident_id)
- ORDER BY other.last_seen DESC LIMIT 8) n)
+ OR other.incident_id=i.incident_id
+ OR ($3 AND i.automatic AND other.source_id<>e.source_id AND other.severity IN ('error','critical')
+ AND other.last_seen BETWEEN e.last_seen-interval '15 minutes' AND e.last_seen+interval '15 minutes'
+ AND coalesce(e.metadata->>'service','')<>'' AND other.metadata->>'service'=e.metadata->>'service'
+ AND coalesce(e.metadata->>'environment','')<>'' AND other.metadata->>'environment'=e.metadata->>'environment'))
+ ORDER BY (other.incident_id=i.incident_id) DESC NULLS LAST,other.last_seen DESC LIMIT 8) n)
  FROM investigations i JOIN signals e ON e.workspace_id=i.workspace_id AND e.id=i.signal_id
  JOIN signal_sources s ON s.workspace_id=e.workspace_id AND s.id=e.source_id
  JOIN repository_analyses a ON a.workspace_id=i.workspace_id AND a.id=i.analysis_id AND a.github_repository_id=s.repository_id
  JOIN workspace_repositories r ON r.workspace_id=i.workspace_id AND r.github_repository_id=s.repository_id
- WHERE i.workspace_id=$1 AND i.id=$2 AND i.status='running' AND (i.incident_id IS NULL OR e.incident_id=i.incident_id) AND r.investigation_settings=i.settings`, j.workspace, j.id).
+ WHERE i.workspace_id=$1 AND i.id=$2 AND i.status='running' AND (i.incident_id IS NULL OR e.incident_id=i.incident_id) AND r.investigation_settings=i.settings`, j.workspace, j.id, crossSource).
 		Scan(&in.Title, &in.Severity, &in.Count, &in.Memory, &in.MemorySHA, &in.Commit, &in.Group, &in.Review, &in.Related)
 }
 
@@ -114,7 +118,7 @@ func (h *Handler) runInvestigation(parent context.Context, j investigationJob) (
 			return auditEvent(ctx, tx, j.workspace, j.user, "investigation_step", map[string]any{"id": j.id, "stage": stage})
 		})
 	}
-	err = pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error { return j.load(ctx, tx, &in) })
+	err = pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error { return j.load(ctx, tx, &in, p.LinearAll) })
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "settings_changed"
 	}
@@ -293,7 +297,7 @@ func (h *Handler) runInvestigation(parent context.Context, j investigationJob) (
 		return "save_failed"
 	}
 	if p.LinearTeam != "" {
-		h.publishSentryReport(parent, j, p.LinearTeam, report)
+		h.publishLinearReport(parent, j, p, report)
 	}
 	return ""
 }

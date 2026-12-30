@@ -93,5 +93,8 @@ func generic(_ string, body []byte) ([]Event, error) {
 	if err := json.Unmarshal(body, &event); err != nil {
 		return nil, err
 	}
+	if event.Severity == "" {
+		event.Severity = logSeverity(event.Title)
+	}
 	return []Event{event}, nil
 }

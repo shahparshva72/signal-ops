@@ -16,6 +16,10 @@ func TestProviderContracts(t *testing.T) {
 		{"otlp", `{"resourceLogs":[{"scopeLogs":[{"logRecords":[{"severityNumber":17,"body":{"stringValue":"broken"}}]}]}]}`, "error"},
 		{"mcp", `{"id":"abc","title":"latency","severity":"warning"}`, "warning"},
 		{"generic", `{"id":"a","title":"slow"}`, "info"},
+		{"mcp", `{"id":"x","title":"level=error connection refused"}`, "error"},
+		{"generic", `{"id":"x","title":"no errors detected"}`, "info"},
+		{"grafana", `{"alerts":[{"status":"resolved","startsAt":"2026-12-25","fingerprint":"a","labels":{"alertname":"CPU","severity":"critical"}}]}`, "info"},
+		{"otlp", `{"resourceLogs":[{"scopeLogs":[{"logRecords":[{"body":{"stringValue":"panic: invalid memory address"}}]}]}]}`, "critical"},
 	} {
 		t.Run(tc.kind, func(t *testing.T) {
 			a, ok := Lookup(tc.kind)
