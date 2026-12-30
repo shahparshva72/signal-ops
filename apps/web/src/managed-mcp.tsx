@@ -8,7 +8,14 @@ import { requestJson } from "./api.ts";
 import { whenSignedIn, withSession } from "./auth-atoms.ts";
 import { resultProblem } from "./auth-messages.ts";
 import { mutateJson } from "./workspace-api.ts";
-import { field, muted, formatTime, ProblemNote } from "./ui.tsx";
+import { checkboxLabel, fieldLabel, formHint, formatTime, ProblemNote } from "./ui.tsx";
+import { ConfirmAction, Disclosure } from "./workspace-ui.tsx";
+import { Button } from "./components/ui/button.tsx";
+import { Card, CardContent } from "./components/ui/card.tsx";
+import { Checkbox } from "./components/ui/checkbox.tsx";
+import { Input } from "./components/ui/input.tsx";
+import { NativeSelect } from "./components/ui/native-select.tsx";
+import { Textarea } from "./components/ui/textarea.tsx";
 
 const View = Schema.Struct({
   enabled: Schema.Boolean,
@@ -56,9 +63,15 @@ export function ManagedMCP({
   const [open, setOpen] = useState(initial);
   return (
     <div className="my-2">
-      <button type="button" className="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
         {open ? "Close Sprite settings" : "Manage in Sprites"}
-      </button>
+      </Button>
       {open ? <Panel path={path} onIngest={onIngest} /> : null}
     </div>
   );
@@ -77,6 +90,7 @@ function Panel({ path, onIngest }: { path: string; onIngest: () => void }) {
   const last = binding?.runs[0];
   const pending = data?.enabled && (last?.status === "queued" || last?.status === "running");
   const observed = useRef("");
+  const connectionForm = useRef<HTMLFormElement>(null);
   const busy = !data?.enabled || pending || result.waiting || view.waiting;
   useEffect(() => {
     if (!pending || view.waiting) return;
@@ -95,262 +109,272 @@ function Panel({ path, onIngest }: { path: string; onIngest: () => void }) {
     }
   }, [last?.id, last?.status, last?.action, onIngest]);
   return (
-    <div className="mt-3 grid gap-3 rounded border border-emerald-950/20 p-4 text-sm">
-      <div className="flex items-center justify-between">
-        <strong>Sprite monitoring</strong>
-        <button className="button" type="button" onClick={() => refresh()}>
-          Refresh runs
-        </button>
-      </div>
-      {problem ? <ProblemNote problem={problem} /> : null}
-      {data && binding ? (
-        <>
-          {!data.enabled ? (
-            <p>
-              Sprite execution is disabled on this deployment. The local MCP bridge remains
-              available.
-            </p>
-          ) : (
-            <details open={!binding.profile}>
-              <summary className="cursor-pointer font-medium">
-                {binding.profile ? "Replace connection" : "Connect MCP server"}
-              </summary>{" "}
+    <Card size="sm" className="mt-3">
+      <CardContent className="grid gap-3">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-semibold">Sprite monitoring</h3>
+          <Button variant="outline" size="sm" type="button" onClick={() => refresh()}>
+            Refresh runs
+          </Button>
+        </div>
+        {problem ? <ProblemNote problem={problem} /> : null}
+        {data && binding ? (
+          <>
+            {!data.enabled ? (
+              <p className="text-sm text-muted-foreground">
+                Sprite execution is disabled on this deployment. The local MCP bridge remains
+                available.
+              </p>
+            ) : (
+              <Disclosure
+                open={!binding.profile}
+                title={binding.profile ? "Replace connection" : "Connect MCP server"}
+              >
+                <form
+                  ref={connectionForm}
+                  className="grid gap-4"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    const form = new FormData(event.currentTarget);
+                    void resetOnSuccess(
+                      event.currentTarget,
+                      connect({
+                        action: "discover",
+                        ...connectionInput(form),
+                      }),
+                    );
+                  }}
+                >
+                  <ConnectionFields profiles={data.profiles} />
+                  {binding.profile ? (
+                    <ConfirmAction
+                      trigger={
+                        <Button type="button" className="justify-self-start" disabled={busy}>
+                          Test connection and discover tools
+                        </Button>
+                      }
+                      title="Replace MCP connection?"
+                      description="Replace the current connection, clear the tool selection, and pause its schedule."
+                      confirmLabel="Replace connection"
+                      busy={busy}
+                      onConfirm={() => connectionForm.current?.requestSubmit()}
+                    />
+                  ) : (
+                    <Button type="submit" className="justify-self-start" disabled={busy}>
+                      Test connection and discover tools
+                    </Button>
+                  )}
+                </form>
+              </Disclosure>
+            )}
+            {binding.profile ? (
+              <div className="rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+                <span className="font-medium text-foreground">{binding.profile}</span> ·{" "}
+                {binding.tool || "No tool selected"} ·{" "}
+                {binding.evidence_service ? (
+                  <>
+                    Investigation lookup · {binding.evidence_service} /{" "}
+                    {binding.evidence_environment} ·{" "}
+                  </>
+                ) : null}
+                {binding.next ? "Next run " + formatTime(binding.next) : "Manual only"}
+              </div>
+            ) : null}
+            {binding.tools.length > 0 ? (
+              <Disclosure compact title="Select tool and replace settings">
+                <form
+                  className="mt-2 grid gap-4"
+                  key={binding.profile + binding.tool + binding.minutes}
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    const form = new FormData(event.currentTarget);
+                    try {
+                      const args: unknown = JSON.parse(String(form.get("arguments")));
+                      const fields: unknown = JSON.parse(String(form.get("fields")));
+                      if (
+                        !args ||
+                        !fields ||
+                        typeof args !== "object" ||
+                        typeof fields !== "object" ||
+                        Array.isArray(args) ||
+                        Array.isArray(fields)
+                      )
+                        throw new Error();
+                      setInvalid(false);
+                      update({
+                        action: "save",
+                        approved: form.has("approved"),
+                        evidence_service: String(form.get("evidence_service") ?? "").trim(),
+                        evidence_environment: String(form.get("evidence_environment") ?? "").trim(),
+                        tool: form.get("tool"),
+                        minutes: Number(form.get("minutes")),
+                        items: form.get("items"),
+                        fields,
+                        arguments: args,
+                      });
+                    } catch {
+                      setInvalid(true);
+                    }
+                  }}
+                >
+                  <p className={formHint}>
+                    Saving replaces all arguments and mappings. Existing values are hidden. Use a
+                    read-only tool.
+                  </p>
+                  <label className={fieldLabel}>
+                    Tool{" "}
+                    <NativeSelect
+                      name="tool"
+                      required
+                      className="w-full"
+                      defaultValue={binding.tool}
+                    >
+                      <option disabled value="">
+                        Choose a discovered tool
+                      </option>
+                      {binding.tools.map((tool) => (
+                        <option key={tool}>{tool}</option>
+                      ))}
+                    </NativeSelect>
+                  </label>
+                  <label className={fieldLabel}>
+                    Arguments (JSON)
+                    <Textarea name="arguments" required defaultValue="{}" />
+                  </label>
+                  <Input
+                    name="items"
+                    aria-label="Result list path"
+                    placeholder="List path, e.g. result.items · blank for root"
+                  />
+                  <label className={fieldLabel}>
+                    Fields mapped to result paths
+                    <span className={formHint + " block"}>
+                      Map id and title. Optional keys include severity, fingerprint, service,
+                      environment, release, trace_id, endpoint, error_type, timestamp (RFC 3339) and
+                      attributes (small string map). Only map values safe for all workspace members.
+                    </span>
+                    <Textarea name="fields" required defaultValue={'{"id":"id","title":"title"}'} />
+                  </label>
+                  <label className={fieldLabel}>
+                    Frequency{" "}
+                    <NativeSelect className="w-full" name="minutes" defaultValue={binding.minutes}>
+                      {[0, 15, 60, 360, 1440].map((n) => (
+                        <option key={n} value={n}>
+                          {n ? "Every " + n + " minutes" : "Manual only"}
+                        </option>
+                      ))}
+                    </NativeSelect>
+                  </label>
+                  {binding.profile.startsWith("workspace:") ? (
+                    <fieldset className="grid gap-3 rounded-md border bg-muted/20 p-3">
+                      <legend className="px-1 text-xs font-semibold">
+                        Investigation access · optional
+                      </legend>
+                      <p className={formHint}>
+                        Enter both values to authorize your investigations to use this tool. Map
+                        service, environment and timestamp. Use a read-only credential and a tool
+                        declaring readOnlyHint. Leave both blank to revoke access on save.
+                      </p>
+                      <label className={fieldLabel}>
+                        Exact service
+                        <Input name="evidence_service" maxLength={128} pattern="[A-Za-z0-9_.-]+" />
+                      </label>
+                      <label className={fieldLabel}>
+                        Exact environment
+                        <Input
+                          name="evidence_environment"
+                          maxLength={128}
+                          pattern="[A-Za-z0-9_.-]+"
+                        />
+                      </label>
+                    </fieldset>
+                  ) : null}
+                  <label className={checkboxLabel}>
+                    <Checkbox required name="approved" className="mt-0.5" /> I reviewed the selected
+                    tool and approve read-only execution with these arguments.
+                  </label>
+                  {invalid ? (
+                    <p role="alert" className="text-xs text-destructive">
+                      Enter JSON objects for both arguments and fields.
+                    </p>
+                  ) : null}
+                  <Button className="justify-self-start" type="submit" disabled={busy}>
+                    Save monitoring settings
+                  </Button>
+                </form>
+              </Disclosure>
+            ) : null}
+            {binding.tool ? (
+              <Button
+                variant="outline"
+                size="sm"
+                className="justify-self-start"
+                type="button"
+                disabled={busy}
+                onClick={() => update({ action: "run" })}
+              >
+                Run now
+              </Button>
+            ) : null}
+            {binding.tool ? (
               <form
-                className="grid gap-2"
+                key={binding.minutes}
+                className="flex flex-wrap gap-2 items-center"
                 onSubmit={(event) => {
                   event.preventDefault();
-                  if (
-                    binding.profile &&
-                    !window.confirm(
-                      "Replace the current connection, clear the tool selection and pause its schedule?",
-                    )
-                  )
-                    return;
-                  const form = new FormData(event.currentTarget);
-                  void resetOnSuccess(
-                    event.currentTarget,
-                    connect({
-                      action: "discover",
-                      ...connectionInput(form),
-                    }),
-                  );
+                  update({
+                    action: "frequency",
+                    minutes: Number(new FormData(event.currentTarget).get("minutes")),
+                  });
                 }}
               >
-                <ConnectionFields profiles={data.profiles} />
-                <button type="submit" className="button" disabled={busy}>
-                  Test connection and discover tools
-                </button>
-              </form>
-            </details>
-          )}
-          {binding.profile ? (
-            <p>
-              {binding.profile} · {binding.tool || "No tool selected"} ·{" "}
-              {binding.evidence_service && (
-                <span>
-                  Investigation lookup · {binding.evidence_service} / {binding.evidence_environment}{" "}
-                  ·{" "}
-                </span>
-              )}
-              {binding.next ? "Next run " + formatTime(binding.next) : "Manual only"}
-            </p>
-          ) : null}
-          {binding.tools.length > 0 ? (
-            <details>
-              <summary className="cursor-pointer">Select tool and replace settings</summary>
-              <form
-                className="mt-2 grid gap-2"
-                key={binding.profile + binding.tool + binding.minutes}
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  const form = new FormData(event.currentTarget);
-                  try {
-                    const args: unknown = JSON.parse(String(form.get("arguments")));
-                    const fields: unknown = JSON.parse(String(form.get("fields")));
-                    if (
-                      !args ||
-                      !fields ||
-                      typeof args !== "object" ||
-                      typeof fields !== "object" ||
-                      Array.isArray(args) ||
-                      Array.isArray(fields)
-                    )
-                      throw new Error();
-                    setInvalid(false);
-                    update({
-                      action: "save",
-                      approved: form.has("approved"),
-                      evidence_service: String(form.get("evidence_service") ?? "").trim(),
-                      evidence_environment: String(form.get("evidence_environment") ?? "").trim(),
-                      tool: form.get("tool"),
-                      minutes: Number(form.get("minutes")),
-                      items: form.get("items"),
-                      fields,
-                      arguments: args,
-                    });
-                  } catch {
-                    setInvalid(true);
-                  }
-                }}
-              >
-                <p className={muted}>
-                  Saving replaces all arguments and mappings. Existing values are hidden. Use a
-                  read-only tool.
-                </p>
-                <label>
-                  Tool{" "}
-                  <select name="tool" required className={field} defaultValue={binding.tool}>
-                    <option disabled value="">
-                      Choose a discovered tool
-                    </option>
-                    {binding.tools.map((tool) => (
-                      <option key={tool}>{tool}</option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Arguments (JSON)
-                  <textarea
-                    name="arguments"
-                    required
-                    className={field + " block w-full"}
-                    defaultValue="{}"
-                  />
-                </label>
-                <input
-                  className={field}
-                  name="items"
-                  aria-label="Result list path"
-                  placeholder="List path, e.g. result.items · blank for root"
-                />
-                <label>
-                  Fields mapped to result paths
-                  <span className={muted + " block text-sm"}>
-                    Map id and title. Optional keys include severity, fingerprint, service,
-                    environment, release, trace_id, endpoint, error_type, timestamp (RFC 3339) and
-                    attributes (small string map). Only map values safe for all workspace members.
-                  </span>
-                  <textarea
-                    className={field + " block w-full"}
-                    name="fields"
-                    required
-                    defaultValue={'{"id":"id","title":"title"}'}
-                  />
-                </label>
-                <label>
-                  Frequency{" "}
-                  <select className={field} name="minutes" defaultValue={binding.minutes}>
+                <label className={fieldLabel}>
+                  Schedule{" "}
+                  <NativeSelect className="w-full" name="minutes" defaultValue={binding.minutes}>
                     {[0, 15, 60, 360, 1440].map((n) => (
                       <option key={n} value={n}>
                         {n ? "Every " + n + " minutes" : "Manual only"}
                       </option>
                     ))}
-                  </select>
+                  </NativeSelect>
                 </label>
-                {binding.profile.startsWith("workspace:") ? (
-                  <fieldset className="grid gap-2 rounded border p-3">
-                    <legend>Investigation access · optional</legend>
-                    <p className={muted}>
-                      Enter both values to authorize your investigations to use this tool. Map
-                      service, environment and timestamp. Use a read-only credential and a tool
-                      declaring readOnlyHint. Leave both blank to revoke access on save.
-                    </p>
-                    <label>
-                      Exact service
-                      <input
-                        className={field}
-                        name="evidence_service"
-                        maxLength={128}
-                        pattern="[A-Za-z0-9_.\-]+"
-                      />
-                    </label>
-                    <label>
-                      Exact environment
-                      <input
-                        className={field}
-                        name="evidence_environment"
-                        maxLength={128}
-                        pattern="[A-Za-z0-9_.\-]+"
-                      />
-                    </label>
-                  </fieldset>
-                ) : null}
-                <label>
-                  <input type="checkbox" required name="approved" /> I reviewed the selected tool
-                  and approve read-only execution with these arguments.
-                </label>
-                {invalid ? (
-                  <p role="alert">Enter JSON objects for both arguments and fields.</p>
-                ) : null}
-                <button className="button" type="submit" disabled={busy}>
-                  Save monitoring settings
-                </button>
+                <Button type="submit" size="sm" disabled={busy}>
+                  Update schedule
+                </Button>
               </form>
-            </details>
-          ) : null}
-          {binding.tool ? (
-            <button
-              className="button"
-              type="button"
-              disabled={busy}
-              onClick={() => update({ action: "run" })}
-            >
-              Run now
-            </button>
-          ) : null}
-          {binding.tool ? (
-            <form
-              key={binding.minutes}
-              className="flex flex-wrap gap-2 items-center"
-              onSubmit={(event) => {
-                event.preventDefault();
-                update({
-                  action: "frequency",
-                  minutes: Number(new FormData(event.currentTarget).get("minutes")),
-                });
-              }}
-            >
-              <label>
-                Schedule{" "}
-                <select className={field} name="minutes" defaultValue={binding.minutes}>
-                  {[0, 15, 60, 360, 1440].map((n) => (
-                    <option key={n} value={n}>
-                      {n ? "Every " + n + " minutes" : "Manual only"}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button className="button" type="submit" disabled={busy}>
-                Update schedule
-              </button>
-            </form>
-          ) : null}
-          {binding.next ? (
-            <button
-              className="button"
-              type="button"
-              disabled={result.waiting}
-              onClick={() => update({ action: "pause" })}
-            >
-              Pause future runs
-            </button>
-          ) : null}
-          <h4 className="font-medium">Recent runs</h4>
-          {binding.runs.length === 0 ? <p>No executions yet.</p> : null}
-          <ol aria-live="polite">
-            {binding.runs.map((run) => (
-              <li className="border-t border-emerald-950/10 py-2" key={run.id}>
-                {formatTime(run.created_at)} · {run.action} · {run.status}{" "}
-                {run.failure
-                  ? run.failure.replaceAll("_", " ")
-                  : run.status === "completed"
-                    ? "· " + run.records + (run.action === "discover" ? " tools" : " records")
-                    : ""}
-              </li>
-            ))}
-          </ol>
-        </>
-      ) : null}
-    </div>
+            ) : null}
+            {binding.next ? (
+              <Button
+                variant="outline"
+                size="sm"
+                className="justify-self-start"
+                type="button"
+                disabled={result.waiting}
+                onClick={() => update({ action: "pause" })}
+              >
+                Pause future runs
+              </Button>
+            ) : null}
+            <h4 className="font-medium">Recent runs</h4>
+            {binding.runs.length === 0 ? <p className={formHint}>No executions yet.</p> : null}
+            <ol aria-live="polite" className="space-y-2">
+              {binding.runs.map((run) => (
+                <li
+                  className="border-t border-border pt-2 text-xs text-muted-foreground first:border-0 first:pt-0"
+                  key={run.id}
+                >
+                  {formatTime(run.created_at)} · {run.action} · {run.status}{" "}
+                  {run.failure
+                    ? run.failure.replaceAll("_", " ")
+                    : run.status === "completed"
+                      ? "· " + run.records + (run.action === "discover" ? " tools" : " records")
+                      : ""}
+                </li>
+              ))}
+            </ol>
+          </>
+        ) : null}
+      </CardContent>
+    </Card>
   );
 }

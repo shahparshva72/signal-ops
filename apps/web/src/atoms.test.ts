@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { AtomRegistry } from "effect/reactivity";
-import { connectionAtom, statusAtom } from "./atoms.ts";
+import { connectionAtom, statusAtom } from "./app-atoms.ts";
 
 const healthy = { service: "SignalOps", database: "connected", status: "operational" };
 

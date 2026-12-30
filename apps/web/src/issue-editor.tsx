@@ -4,7 +4,13 @@ import { publishIssueFor, releaseIssueFor } from "./atoms.ts";
 import { issueDraft } from "./issue-draft.ts";
 import type { View } from "./investigation.ts";
 import { resultProblem } from "./auth-messages.ts";
-import { field, muted, ProblemNote } from "./ui.tsx";
+import { checkboxLabel, fieldLabel, formHint, ProblemNote } from "./ui.tsx";
+import { ConfirmAction, Disclosure } from "./workspace-ui.tsx";
+import { Button } from "./components/ui/button.tsx";
+import { Checkbox } from "./components/ui/checkbox.tsx";
+import { Input } from "./components/ui/input.tsx";
+import { NativeSelect } from "./components/ui/native-select.tsx";
+import { Textarea } from "./components/ui/textarea.tsx";
 
 export function IssueEditor({
   scope,
@@ -28,10 +34,12 @@ export function IssueEditor({
   const releaseProblem = resultProblem(released);
   if (!draft) return null;
   return (
-    <details className="rounded border border-emerald-950/20 p-3">
-      <summary className="cursor-pointer font-medium">Review issue draft</summary>
+    <Disclosure title="Review issue draft" className="rounded-xl">
       {issues.length ? (
-        <ul className="grid gap-1 pt-3" aria-label="Existing publications">
+        <ul
+          className="grid gap-2 rounded-md border bg-muted/20 p-3 text-xs"
+          aria-label="Existing publications"
+        >
           {issues.map((issue) => (
             <li key={issue.provider + issue.destination} className="break-all">
               {issue.provider === "github" ? "GitHub" : "Linear"} · {issue.destination} ·{" "}
@@ -42,25 +50,30 @@ export function IssueEditor({
               ) : issue.pending ? (
                 <>
                   unconfirmed request.{" "}
-                  <button
-                    type="button"
-                    className="underline"
-                    disabled={released.waiting}
-                    onClick={() => {
-                      if (
-                        window.confirm(
-                          "Clear this request only after checking the tracker. If the issue was created there, another attempt makes a duplicate.",
-                        )
-                      )
-                        release({
-                          provider: issue.provider,
-                          destination: issue.destination,
-                          confirmed: true,
-                        });
-                    }}
-                  >
-                    I checked the tracker: no issue exists. Clear it
-                  </button>
+                  <ConfirmAction
+                    trigger={
+                      <Button
+                        type="button"
+                        variant="link"
+                        size="sm"
+                        className="h-auto px-0"
+                        disabled={released.waiting}
+                      >
+                        I checked the tracker: no issue exists. Clear it
+                      </Button>
+                    }
+                    title="Clear unconfirmed publication?"
+                    description="Only clear this request after checking the tracker. If the issue was created there, another attempt makes a duplicate."
+                    confirmLabel="Clear request"
+                    busy={released.waiting}
+                    onConfirm={() =>
+                      release({
+                        provider: issue.provider,
+                        destination: issue.destination,
+                        confirmed: true,
+                      })
+                    }
+                  />
                 </>
               ) : (
                 "published by another manager"
@@ -71,7 +84,7 @@ export function IssueEditor({
       ) : null}
       {releaseProblem ? <ProblemNote problem={releaseProblem} /> : null}
       <form
-        className="grid gap-3 pt-3"
+        className="grid gap-4 pt-3"
         onInput={(e) => {
           const approval = e.currentTarget.elements.namedItem("approved") as HTMLInputElement;
           if (e.target !== approval) approval.checked = false;
@@ -91,63 +104,47 @@ export function IssueEditor({
           });
         }}
       >
-        <fieldset disabled={result.waiting} className="grid min-w-0 gap-3">
-          <label className="grid gap-1">
+        <fieldset disabled={result.waiting} className="grid min-w-0 gap-4">
+          <label className={fieldLabel}>
             Destination
-            <select
-              className={field}
-              value={provider}
-              onChange={(e) => setProvider(e.target.value)}
-            >
+            <NativeSelect value={provider} onChange={(e) => setProvider(e.target.value)}>
               <option value="github">GitHub · {repo}</option>
               <option value="linear">Linear</option>
-            </select>
+            </NativeSelect>
           </label>
           {provider === "linear" ? (
             <>
-              <label className="grid gap-1">
+              <label className={fieldLabel}>
                 Linear team UUID
-                <input name="team" required className={field} />
+                <Input name="team" required />
               </label>
-              <label className="grid gap-1">
+              <label className={fieldLabel}>
                 Linear API key (used once)
-                <input
-                  name="key"
-                  type="password"
-                  autoComplete="one-time-code"
-                  required
-                  className={field}
-                />
+                <Input name="key" type="password" autoComplete="one-time-code" required />
               </label>
             </>
           ) : null}
-          <label className="grid gap-1">
+          <label className={fieldLabel}>
             Issue title
-            <input
-              className={field}
-              name="title"
-              required
-              maxLength={120}
-              defaultValue={draft.title}
-            />
+            <Input name="title" required maxLength={120} defaultValue={draft.title} />
           </label>
-          <label className="grid gap-1">
+          <label className={fieldLabel}>
             Issue body (Markdown)
-            <textarea required name="body" className={field} rows={12} defaultValue={draft.body} />
+            <Textarea required name="body" rows={12} defaultValue={draft.body} />
           </label>
-          <p className={muted}>
+          <p className={formHint}>
             This sends the edited text to the selected destination, which may be public. Check
             source links, mentions and sensitive data. Mentions, images and HTML from the report are
             made inert in the draft. Unsaved edits are lost on reload. Existing SignalOps
             publications for this destination are reused.
           </p>
-          <label key={provider}>
-            <input type="checkbox" required name="approved" /> I reviewed the text and approve
+          <label className={checkboxLabel} key={provider}>
+            <Checkbox className="mt-0.5" required name="approved" /> I reviewed the text and approve
             publication to {provider === "github" ? repo : "this Linear team"}.
           </label>
-          <button className="button justify-self-start">
+          <Button className="justify-self-start">
             {result.waiting ? "Publishing…" : "Publish issue"}
-          </button>
+          </Button>
         </fieldset>
         {problem ? <ProblemNote problem={problem} /> : null}
         {result._tag === "Success" && !result.waiting ? (
@@ -161,6 +158,6 @@ export function IssueEditor({
           </a>
         ) : null}
       </form>
-    </details>
+    </Disclosure>
   );
 }

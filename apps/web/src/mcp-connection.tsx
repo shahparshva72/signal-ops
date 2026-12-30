@@ -1,5 +1,8 @@
 import { useState } from "react";
-import { field, muted } from "./ui.tsx";
+import { fieldLabel, formHint } from "./ui.tsx";
+import { Input } from "./components/ui/input.tsx";
+import { NativeSelect } from "./components/ui/native-select.tsx";
+import { Textarea } from "./components/ui/textarea.tsx";
 
 export function connectionInput(form: FormData) {
   const text = (key: string) => String(form.get(key) ?? "").trim();
@@ -23,11 +26,11 @@ export function ConnectionFields({ profiles = [] }: { profiles?: readonly string
   const [transport, setTransport] = useState("https");
   return (
     <>
-      <label>
+      <label className={fieldLabel}>
         Transport
-        <select
+        <NativeSelect
           name="transport"
-          className={field + " block w-full"}
+          className="w-full"
           value={transport}
           onChange={(e) => setTransport(e.target.value)}
         >
@@ -35,22 +38,21 @@ export function ConnectionFields({ profiles = [] }: { profiles?: readonly string
           <option value="npm">Local process in Sprite · npm</option>
           <option value="python">Local process in Sprite · Python</option>
           {profiles.length > 0 ? <option value="legacy">Existing deployment profile</option> : null}
-        </select>
+        </NativeSelect>
       </label>
       {transport === "legacy" ? (
-        <label>
+        <label className={fieldLabel}>
           Profile
-          <select className={field} name="profile">
+          <NativeSelect className="w-full" name="profile">
             {profiles.map((name) => (
               <option key={name}>{name}</option>
             ))}
-          </select>
+          </NativeSelect>
         </label>
       ) : transport === "https" ? (
-        <label>
+        <label className={fieldLabel}>
           Public HTTPS server URL
-          <input
-            className={field + " block w-full"}
+          <Input
             name="endpoint"
             required
             type="url"
@@ -61,46 +63,40 @@ export function ConnectionFields({ profiles = [] }: { profiles?: readonly string
         </label>
       ) : (
         <>
-          <label>
+          <label className={fieldLabel}>
             Reviewed package with exact version
-            <input
-              className={field + " block w-full"}
+            <Input
               required
               name="package"
               key={transport}
               placeholder={transport === "npm" ? "@org/server@1.2.3" : "server==1.2.3"}
             />
           </label>
-          <label>
+          <label className={fieldLabel}>
             Arguments, one per line
-            <textarea name="args" className={field + " block w-full"} />
+            <Textarea name="args" />
           </label>
-          <label>
+          <label className={fieldLabel}>
             Allowed HTTPS hostnames, one per line
-            <textarea
-              name="hosts"
-              className={field + " block w-full"}
-              placeholder="api.example.org"
-            />
+            <Textarea name="hosts" placeholder="api.example.org" />
           </label>
-          <p className={muted}>
+          <p className={formHint}>
             This runs third-party code in a disposable Sprite. Only install packages you trust. The
             process receives the token as MCP_TOKEN.
           </p>
         </>
       )}
-      <label>
+      <label className={fieldLabel}>
         Connector token (optional)
-        <input
+        <Input
           name="token"
           type="password"
           maxLength={4096}
           autoComplete="new-password"
-          className={field + " block w-full"}
           placeholder="Read-only credential"
         />
       </label>
-      <p className={muted}>
+      <p className={formHint}>
         Use a scoped credential. Keep secrets out of URLs and arguments. Connection tests use Sprite
         compute.
       </p>

@@ -7,6 +7,7 @@ import { whenSignedIn, withSession } from "./auth-atoms.ts";
 import { resultProblem } from "./auth-messages.ts";
 import { mutateJson } from "./workspace-api.ts";
 import { ProblemNote, muted } from "./ui.tsx";
+import { Button } from "./components/ui/button.tsx";
 import { orderedSections } from "./analysis-sections.ts";
 
 const Analysis = Schema.Struct({
@@ -38,9 +39,15 @@ export function RepositoryAnalysis({ workspaceID, repositoryID, manager }: Props
   const path = `/api/workspaces/${encodeURIComponent(workspaceID)}/repositories/${repositoryID}/analysis`;
   return (
     <div className="mt-2">
-      <button type="button" className="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
         {open ? "Hide analysis" : "Repository intelligence"}
-      </button>
+      </Button>
       {open ? <AnalysisPanel key={path} path={path} manager={manager} /> : null}
     </div>
   );
@@ -65,14 +72,15 @@ function AnalysisPanel({ path, manager }: { path: string; manager: boolean }) {
     return (
       <div className="mt-2">
         {loadError ? <ProblemNote problem={loadError} /> : null}
-        <button
+        <Button
           type="button"
-          className="button"
+          variant="outline"
+          size="sm"
           disabled={result.waiting}
           onClick={() => refresh()}
         >
           {result.waiting ? "Loading…" : "Retry"}
-        </button>
+        </Button>
       </div>
     );
   }
@@ -86,14 +94,15 @@ function AnalysisPanel({ path, manager }: { path: string; manager: boolean }) {
       {manager ? (
         <>
           <p className={muted}>Sends a snapshot to Fly Sprites and selected excerpts to Claude.</p>
-          <button
+          <Button
             type="button"
-            className="button"
+            variant="outline"
+            size="sm"
             disabled={busy || submission.waiting || result.waiting}
             onClick={() => start(undefined)}
           >
             {busy || submission.waiting ? "Analyzing…" : "Analyze repository"}
-          </button>
+          </Button>
           {submitError ? <ProblemNote problem={submitError} /> : null}
         </>
       ) : null}
